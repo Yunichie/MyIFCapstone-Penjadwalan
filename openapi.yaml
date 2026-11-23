@@ -1,0 +1,1036 @@
+openapi: 3.0.3
+info:
+  title: SiJadwal – Modul 6 Penjadwalan Sidang dan Demo (Tim 6-A)
+  version: 0.1.0
+  description: |
+    Kontrak API tim 6-A (jalur T3 Konkurensi dan integritas data).
+    Konvensi mengikuti Kamus Data Bersama:
+    - Prefiks /api/v1; isi dan respons JSON (application/json), field snake_case.
+    - Tanggal-waktu RFC 3339 dengan offset (mis. 2026-12-08T09:00:00+07:00); disimpan UTC,
+      dikembalikan dalam WIB (+07:00). Tanggal saja: 2026-12-08.
+    - Interval waktu setengah terbuka [mulai, selesai).
+    - Paginasi: halaman (mulai 1), per_halaman (default 20, maksimal 100).
+    - Respons sukses satu objek: objeknya langsung, tanpa pembungkus data.
+    - Format error: { "error": { "kode", "pesan", "detail"? } }. Tidak ada 500 untuk kesalahan masukan.
+    - Selama akun masih wajib mengganti kata sandi, semua endpoint ber-token selain
+      POST /auth/ganti-sandi mengembalikan 403 GANTI_SANDI_WAJIB.
+    - Jam kerja: Senin–Jumat 07:00–20:00 WIB (parameter). Waktu mulai pada :00 atau :30;
+      durasi kelipatan 30 menit.
+servers:
+  - url: http://localhost:8111
+    description: Lokal (APP_PORT tim 6-A)
+  - url: http://{vps}:8111
+    description: VPS bersama yang ditetapkan dosen
+    variables:
+      vps:
+        default: alamat-vps
+security:
+  - bearerAuth: []
+tags:
+  - name: kesehatan
+  - name: autentikasi
+  - name: impor
+  - name: kelompok
+  - name: ruang
+  - name: jenis-sidang
+  - name: ketersediaan
+  - name: jadwal
+
+paths:
+  /healthz:
+    get:
+      tags: [kesehatan]
+      summary: Pemeriksaan kesehatan aplikasi dan database (BASE-09)
+      operationId: kesehatan
+      security: []
+      responses:
+        '200':
+          description: Aplikasi dan database sehat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Kesehatan' }
+              example: { status: ok, db: ok }
+        '503':
+          description: Database tidak terjangkau (ping melebihi 2 detik)
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Kesehatan' }
+              example: { status: gagal, db: tidak_terjangkau }
+
+  /api/v1/auth/masuk:
+    post:
+      tags: [autentikasi]
+      summary: Masuk dengan identitas dan kata sandi (BASE-01)
+      operationId: masuk
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PermintaanMasuk' }
+            example: { identitas: '5025231001', kata_sandi: rahasia-awal }
+      responses:
+        '200':
+          description: Berhasil masuk
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Token' }
+        '400': { $ref: '#/components/responses/PermintaanRusak' }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '422': { $ref: '#/components/responses/ValidasiGagal' }
+        '429': { $ref: '#/components/responses/TerlaluBanyak' }
+
+  /api/v1/auth/ganti-sandi:
+    post:
+      tags: [autentikasi]
+      summary: Mengganti kata sandi sendiri (wajib setelah masuk pertama kali)
+      operationId: gantiSandi
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PermintaanGantiSandi' }
+      responses:
+        '204': { description: Kata sandi diganti; wajib_ganti_sandi menjadi false }
+        '400': { $ref: '#/components/responses/PermintaanRusak' }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '422': { $ref: '#/components/responses/ValidasiGagal' }
+
+  /api/v1/impor/akun:
+    post:
+      tags: [impor]
+      summary: Impor akun dari CSV (koordinator; BASE-01)
+      description: |
+        Kolom: identitas,nama,email,peran. Idempoten berdasarkan identitas; parsial
+        (baris invalid dilaporkan, baris valid tetap diproses). Akun baru memakai kata sandi
+        awal (KATA_SANDI_AWAL) dan wajib menggantinya.
+      operationId: imporAkun
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema: { type: string }
+            example: |
+              identitas,nama,email,peran
+              5025231001,Mahasiswa Fiktif,m1@contoh.test,mahasiswa
+              D01,Dosen Fiktif,d1@contoh.test,dosen
+      responses:
+        '200':
+          description: Laporan impor
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LaporanImpor' }
+        '400': { $ref: '#/components/responses/PermintaanRusak' }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '403': { $ref: '#/components/responses/Dilarang' }
+
+  /api/v1/impor/kelompok:
+    post:
+      tags: [impor]
+      summary: Impor kelompok dan pembimbing dari CSV (koordinator; M6-02)
+      description: |
+        Kolom: kode_kelompok,nama,pembimbing[,anggota]. Kolom anggota opsional, berisi NRP
+        dipisah titik koma. Pembimbing harus akun berperan dosen. Idempoten berdasarkan
+        kode_kelompok; parsial.
+      operationId: imporKelompok
+      requestBody:
+        required: true
+        content:
+          text/csv:
+            schema: { type: string }
+            example: |
+              kode_kelompok,nama,pembimbing,anggota
+              CP-2026-1-07,Kelompok Tujuh,D01,5025231001;5025231002
+      responses:
+        '200':
+          description: Laporan impor
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/LaporanImpor' }
+        '400': { $ref: '#/components/responses/PermintaanRusak' }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '403': { $ref: '#/components/responses/Dilarang' }
+
+  /api/v1/kelompok:
+    get:
+      tags: [kelompok]
+      summary: Daftar kelompok (koordinator; M6-02)
+      operationId: daftarKelompok
+      parameters:
+        - $ref: '#/components/parameters/Halaman'
+        - $ref: '#/components/parameters/PerHalaman'
+      responses:
+        '200':
+          description: Halaman kelompok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HalamanKelompok' }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '403': { $ref: '#/components/responses/Dilarang' }
+        '422': { $ref: '#/components/responses/ValidasiGagal' }
+
+  /api/v1/kelompok/belum-terjadwal:
+    get:
+      tags: [kelompok]
+      summary: Kelompok yang belum terjadwal untuk suatu jenis sidang (koordinator; M6-10)
+      operationId: kelompokBelumTerjadwal
+      parameters:
+        - $ref: '#/components/parameters/JenisWajib'
+        - $ref: '#/components/parameters/Halaman'
+        - $ref: '#/components/parameters/PerHalaman'
+      responses:
+        '200':
+          description: Halaman kelompok tanpa jadwal berstatus terjadwal untuk jenis itu
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HalamanKelompok' }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '403': { $ref: '#/components/responses/Dilarang' }
+        '422': { $ref: '#/components/responses/ValidasiGagal' }
+
+  /api/v1/ruang:
+    get:
+      tags: [ruang]
+      summary: Daftar ruang (koordinator; M6-01)
+      operationId: daftarRuang
+      parameters:
+        - name: aktif
+          in: query
+          schema: { type: boolean }
+          description: Saring berdasarkan status aktif
+      responses:
+        '200':
+          description: Semua ruang
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Ruang' }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '403': { $ref: '#/components/responses/Dilarang' }
+    post:
+      tags: [ruang]
+      summary: Menambah ruang (koordinator; M6-01)
+      operationId: tambahRuang
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Ruang' }
+            example: { kode: R-101, nama: Ruang Sidang 101, kapasitas: 10, aktif: true }
+      responses:
+        '201':
+          description: Ruang dibuat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ruang' }
+        '400': { $ref: '#/components/responses/PermintaanRusak' }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '403': { $ref: '#/components/responses/Dilarang' }
+        '409':
+          description: RUANG_SUDAH_ADA
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example: { error: { kode: RUANG_SUDAH_ADA, pesan: Kode ruang R-101 sudah dipakai } }
+        '422': { $ref: '#/components/responses/ValidasiGagal' }
+
+  /api/v1/ruang/{kode}:
+    parameters:
+      - $ref: '#/components/parameters/KodeRuang'
+    patch:
+      tags: [ruang]
+      summary: Mengubah nama, kapasitas, atau status aktif ruang (koordinator; M6-01)
+      operationId: ubahRuang
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RuangUbah' }
+      responses:
+        '200':
+          description: Ruang setelah diubah
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ruang' }
+        '400': { $ref: '#/components/responses/PermintaanRusak' }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '403': { $ref: '#/components/responses/Dilarang' }
+        '404': { $ref: '#/components/responses/TidakDitemukan' }
+        '422': { $ref: '#/components/responses/ValidasiGagal' }
+
+  /api/v1/jenis-sidang:
+    get:
+      tags: [jenis-sidang]
+      summary: Daftar jenis sidang (semua peran kecuali mitra; M6-01)
+      operationId: daftarJenisSidang
+      responses:
+        '200':
+          description: Jenis sidang proposal dan akhir
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/JenisSidang' }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '403': { $ref: '#/components/responses/Dilarang' }
+
+  /api/v1/jenis-sidang/{jenis}:
+    parameters:
+      - $ref: '#/components/parameters/JenisPath'
+    put:
+      tags: [jenis-sidang]
+      summary: Mengatur jendela tanggal, durasi, dan ukuran panel (koordinator; M6-01)
+      operationId: aturJenisSidang
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JenisSidangAtur' }
+            example:
+              jendela_mulai: '2026-12-07'
+              jendela_selesai: '2026-12-18'
+              durasi_menit: 30
+              panel_min: 2
+              panel_maks: 3
+      responses:
+        '200':
+          description: Jenis sidang setelah diatur
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/JenisSidang' }
+        '400': { $ref: '#/components/responses/PermintaanRusak' }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '403': { $ref: '#/components/responses/Dilarang' }
+        '404': { $ref: '#/components/responses/TidakDitemukan' }
+        '409':
+          description: JENIS_SUDAH_DIPAKAI – durasi tidak boleh diubah bila sudah ada jadwal terjadwal
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422': { $ref: '#/components/responses/ValidasiGagal' }
+
+  /api/v1/ketersediaan/saya:
+    get:
+      tags: [ketersediaan]
+      summary: Ketersediaan dosen yang sedang masuk (dosen; M6-03)
+      operationId: ketersediaanSaya
+      parameters:
+        - $ref: '#/components/parameters/JenisWajib'
+      responses:
+        '200':
+          description: Blok ketersediaan milik sendiri
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ketersediaan' }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '403': { $ref: '#/components/responses/Dilarang' }
+        '422': { $ref: '#/components/responses/ValidasiGagal' }
+
+  /api/v1/ketersediaan/saya/{jenis}:
+    parameters:
+      - $ref: '#/components/parameters/JenisPath'
+    put:
+      tags: [ketersediaan]
+      summary: Mengganti seluruh blok ketersediaan sendiri untuk satu jenis sidang (dosen; M6-03)
+      description: |
+        Atomik: seluruh blok lama diganti dengan blok baru dalam satu transaksi. Blok yang
+        bersinggungan atau beririsan digabung. Ditolak bila menghapus waktu yang sudah dipakai
+        jadwal terjadwal milik dosen itu (409 KETERSEDIAAN_DIPAKAI).
+      operationId: gantiKetersediaanSaya
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/KetersediaanGanti' }
+            example:
+              blok:
+                - { mulai: '2026-12-08T08:00:00+07:00', selesai: '2026-12-08T12:00:00+07:00' }
+                - { mulai: '2026-12-09T13:00:00+07:00', selesai: '2026-12-09T16:30:00+07:00' }
+      responses:
+        '200':
+          description: Ketersediaan setelah diganti
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ketersediaan' }
+        '400': { $ref: '#/components/responses/PermintaanRusak' }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '403': { $ref: '#/components/responses/Dilarang' }
+        '404': { $ref: '#/components/responses/TidakDitemukan' }
+        '409':
+          description: KETERSEDIAAN_DIPAKAI
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error:
+                  kode: KETERSEDIAAN_DIPAKAI
+                  pesan: Waktu yang dihapus sudah dipakai jadwal sidang
+                  detail: { jadwal_id: 12 }
+        '422': { $ref: '#/components/responses/ValidasiGagal' }
+
+  /api/v1/ketersediaan:
+    get:
+      tags: [ketersediaan]
+      summary: Ketersediaan dosen tertentu (koordinator; M6-03, M6-04)
+      operationId: ketersediaanDosen
+      parameters:
+        - name: kode_dosen
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/KodeDosen' }
+        - $ref: '#/components/parameters/JenisWajib'
+      responses:
+        '200':
+          description: Blok ketersediaan dosen
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Ketersediaan' }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '403': { $ref: '#/components/responses/Dilarang' }
+        '422': { $ref: '#/components/responses/ValidasiGagal' }
+
+  /api/v1/jadwal:
+    get:
+      tags: [jadwal]
+      summary: Kalender jadwal per hari atau per ruang (koordinator; M6-08)
+      operationId: daftarJadwal
+      parameters:
+        - $ref: '#/components/parameters/Jenis'
+        - name: tanggal
+          in: query
+          schema: { type: string, format: date }
+          description: Tanggal WIB
+        - name: kode_ruang
+          in: query
+          schema: { type: string }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/StatusJadwal' }
+          description: Bawaan semua status
+        - $ref: '#/components/parameters/Halaman'
+        - $ref: '#/components/parameters/PerHalaman'
+      responses:
+        '200':
+          description: Halaman jadwal, urut menurut mulai lalu kode_ruang
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HalamanJadwal' }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '403': { $ref: '#/components/responses/Dilarang' }
+        '422': { $ref: '#/components/responses/ValidasiGagal' }
+    post:
+      tags: [jadwal]
+      summary: Menjadwalkan sebuah kelompok (koordinator; M6-04, M6-05)
+      description: |
+        selesai = mulai + durasi_menit jenis sidang (dihitung sistem). Satu transaksi:
+        INSERT jadwal + panel_jadwal. Bentrok ditolak oleh constraint database sehingga
+        permintaan paralel untuk slot yang sama menghasilkan tepat satu 201.
+      operationId: jadwalkan
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JadwalBaru' }
+            example:
+              kode_kelompok: CP-2026-1-07
+              jenis: proposal
+              kode_ruang: R-101
+              mulai: '2026-12-08T09:00:00+07:00'
+              panel: [D01, D04]
+      responses:
+        '201':
+          description: Jadwal dibuat
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Jadwal' }
+        '400': { $ref: '#/components/responses/PermintaanRusak' }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '403': { $ref: '#/components/responses/Dilarang' }
+        '404': { $ref: '#/components/responses/TidakDitemukan' }
+        '409': { $ref: '#/components/responses/KonflikJadwal' }
+        '422': { $ref: '#/components/responses/ValidasiGagal' }
+
+  /api/v1/jadwal/saya:
+    get:
+      tags: [jadwal]
+      summary: Jadwal milik pengguna yang masuk (mahasiswa, dosen; M6-08)
+      description: |
+        Mahasiswa: jadwal kelompoknya. Dosen: jadwal tempat ia menjadi panel. Identitas
+        diambil dari token; tidak ada parameter identitas.
+      operationId: jadwalSaya
+      parameters:
+        - $ref: '#/components/parameters/Jenis'
+      responses:
+        '200':
+          description: Jadwal berstatus terjadwal, urut menurut mulai
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Jadwal' }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '403': { $ref: '#/components/responses/Dilarang' }
+
+  /api/v1/jadwal/slot-kosong:
+    get:
+      tags: [jadwal]
+      summary: Mencari kombinasi (ruang, waktu) yang bebas (koordinator; M6-07)
+      description: |
+        Kandidat waktu mulai tiap 30 menit dalam jam kerja dan jendela tanggal. Slot dikembalikan
+        hanya bila ruang aktif dan bebas, kapasitas cukup, semua panel tersedia penuh dan tidak
+        sedang menguji. Memakai aturan yang sama dengan POST /jadwal, sehingga slot yang
+        dikembalikan tidak akan ditolak saat dijadwalkan (AC-8), kecuali sudah diambil
+        permintaan lain di antara kedua panggilan.
+      operationId: slotKosong
+      parameters:
+        - name: kode_kelompok
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/KodeKelompok' }
+        - $ref: '#/components/parameters/JenisWajib'
+        - name: tanggal
+          in: query
+          required: true
+          schema: { type: string, format: date }
+        - name: panel
+          in: query
+          required: true
+          description: Daftar kode_dosen dipisah koma; harus memuat pembimbing
+          style: form
+          explode: false
+          schema:
+            type: array
+            minItems: 1
+            items: { $ref: '#/components/schemas/KodeDosen' }
+      responses:
+        '200':
+          description: Slot yang bebas
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SlotKosong' }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '403': { $ref: '#/components/responses/Dilarang' }
+        '404': { $ref: '#/components/responses/TidakDitemukan' }
+        '409':
+          description: KELOMPOK_SUDAH_TERJADWAL
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422': { $ref: '#/components/responses/ValidasiGagal' }
+
+  /api/v1/jadwal/ekspor:
+    get:
+      tags: [jadwal]
+      summary: Ekspor jadwal sebagai CSV (koordinator; M6-09)
+      operationId: eksporJadwal
+      parameters:
+        - $ref: '#/components/parameters/JenisWajib'
+      responses:
+        '200':
+          description: |
+            CSV UTF-8 dengan kolom
+            id,kode_kelompok,nama_kelompok,jenis,kode_ruang,mulai,selesai,panel,status
+            (panel dipisah titik koma; waktu RFC 3339 WIB).
+          headers:
+            Content-Disposition:
+              schema: { type: string }
+              example: attachment; filename="jadwal-proposal.csv"
+          content:
+            text/csv:
+              schema: { type: string }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '403': { $ref: '#/components/responses/Dilarang' }
+        '422': { $ref: '#/components/responses/ValidasiGagal' }
+
+  /api/v1/jadwal/{id}:
+    parameters:
+      - $ref: '#/components/parameters/IdJadwal'
+    patch:
+      tags: [jadwal]
+      summary: Memindahkan jadwal (reschedule) secara atomik (koordinator; M6-06)
+      description: |
+        Field yang tidak dikirim tetap. Bila gagal (bentrok, validasi), jadwal lama tidak berubah.
+      operationId: pindahkanJadwal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/JadwalUbah' }
+            example: { kode_ruang: R-102, mulai: '2026-12-08T10:00:00+07:00' }
+      responses:
+        '200':
+          description: Jadwal setelah dipindahkan
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Jadwal' }
+        '400': { $ref: '#/components/responses/PermintaanRusak' }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '403': { $ref: '#/components/responses/Dilarang' }
+        '404': { $ref: '#/components/responses/TidakDitemukan' }
+        '409': { $ref: '#/components/responses/KonflikJadwal' }
+        '422': { $ref: '#/components/responses/ValidasiGagal' }
+
+  /api/v1/jadwal/{id}/batal:
+    parameters:
+      - $ref: '#/components/parameters/IdJadwal'
+    post:
+      tags: [jadwal]
+      summary: Membatalkan jadwal (koordinator; M6-06)
+      description: Status menjadi dibatalkan dan bersifat final; tidak ada pemulihan.
+      operationId: batalkanJadwal
+      responses:
+        '200':
+          description: Jadwal berstatus dibatalkan
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Jadwal' }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '403': { $ref: '#/components/responses/Dilarang' }
+        '404': { $ref: '#/components/responses/TidakDitemukan' }
+        '409':
+          description: JADWAL_DIBATALKAN – jadwal sudah dibatalkan sebelumnya
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+
+  /api/v1/pengingat:
+    get:
+      tags: [jadwal]
+      summary: Pengingat H-1 milik pengguna yang masuk (mahasiswa, dosen; M6-11)
+      description: Jadwal terjadwal pengguna pada hari kerja berikutnya (WIB). Tidak ada email.
+      operationId: pengingat
+      responses:
+        '200':
+          description: Jadwal H-1
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items: { $ref: '#/components/schemas/Jadwal' }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '403': { $ref: '#/components/responses/Dilarang' }
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT HS256, klaim sub (identitas), peran, exp (2 jam).
+
+  parameters:
+    Halaman:
+      name: halaman
+      in: query
+      schema: { type: integer, minimum: 1, default: 1 }
+    PerHalaman:
+      name: per_halaman
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+    Jenis:
+      name: jenis
+      in: query
+      schema: { $ref: '#/components/schemas/KodeJenis' }
+    JenisWajib:
+      name: jenis
+      in: query
+      required: true
+      schema: { $ref: '#/components/schemas/KodeJenis' }
+    JenisPath:
+      name: jenis
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/KodeJenis' }
+    KodeRuang:
+      name: kode
+      in: path
+      required: true
+      schema: { type: string, pattern: '^[A-Za-z0-9-]{1,20}$' }
+    IdJadwal:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, format: int64, minimum: 1 }
+
+  responses:
+    PermintaanRusak:
+      description: JSON rusak, tipe salah, atau berkas CSV dengan baris judul salah
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { kode: PERMINTAAN_RUSAK, pesan: JSON tidak valid } }
+    TidakTerautentikasi:
+      description: Tidak masuk, token tidak valid/kedaluwarsa, atau identitas/kata sandi salah
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { kode: TIDAK_TERAUTENTIKASI, pesan: Identitas atau kata sandi salah } }
+    Dilarang:
+      description: Peran tidak sesuai (DILARANG) atau kata sandi awal belum diganti (GANTI_SANDI_WAJIB)
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            dilarang:
+              value: { error: { kode: DILARANG, pesan: Peran Anda tidak boleh mengakses ini } }
+            gantiSandi:
+              value: { error: { kode: GANTI_SANDI_WAJIB, pesan: Ganti kata sandi awal terlebih dahulu } }
+    TidakDitemukan:
+      description: Data tidak ada
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { kode: TIDAK_DITEMUKAN, pesan: Kelompok CP-2026-1-99 tidak ditemukan } }
+    ValidasiGagal:
+      description: JSON sah tetapi melanggar aturan validasi
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example:
+            error:
+              kode: VALIDASI_GAGAL
+              pesan: Masukan tidak valid
+              detail:
+                mulai: harus pada menit :00 atau :30, Senin–Jumat 07:00–20:00 WIB
+                panel: harus memuat pembimbing D01
+    TerlaluBanyak:
+      description: Lebih dari 5 percobaan masuk gagal per identitas+IP dalam 15 menit
+      headers:
+        Retry-After:
+          schema: { type: integer }
+          description: Detik sampai boleh mencoba lagi
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          example: { error: { kode: TERLALU_BANYAK_PERMINTAAN, pesan: Coba lagi nanti } }
+    KonflikJadwal:
+      description: |
+        Bertentangan dengan keadaan data. Kode yang mungkin:
+        BENTROK_RUANG, BENTROK_PENGUJI, KELOMPOK_SUDAH_TERJADWAL, DOSEN_TIDAK_TERSEDIA,
+        KAPASITAS_RUANG_KURANG, JADWAL_DIBATALKAN (hanya PATCH).
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+          examples:
+            bentrokRuang:
+              value: { error: { kode: BENTROK_RUANG, pesan: Ruang R-101 sudah dipakai pada waktu itu } }
+            bentrokPenguji:
+              value:
+                error:
+                  kode: BENTROK_PENGUJI
+                  pesan: Dosen D04 sudah menguji pada waktu itu
+                  detail: { kode_dosen: D04 }
+            kelompokSudahTerjadwal:
+              value: { error: { kode: KELOMPOK_SUDAH_TERJADWAL, pesan: CP-2026-1-07 sudah terjadwal untuk sidang proposal } }
+            dosenTidakTersedia:
+              value:
+                error:
+                  kode: DOSEN_TIDAK_TERSEDIA
+                  pesan: Dosen D04 tidak menandai waktu itu sebagai tersedia
+                  detail: { kode_dosen: D04 }
+            kapasitasRuangKurang:
+              value: { error: { kode: KAPASITAS_RUANG_KURANG, pesan: Kapasitas R-101 (4) kurang dari 6 orang } }
+            jadwalDibatalkan:
+              value: { error: { kode: JADWAL_DIBATALKAN, pesan: Jadwal sudah dibatalkan dan tidak dapat diubah } }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [kode, pesan]
+          properties:
+            kode:
+              type: string
+              description: Konstanta huruf besar yang stabil
+              example: VALIDASI_GAGAL
+            pesan:
+              type: string
+              description: Untuk manusia
+            detail:
+              type: object
+              additionalProperties: true
+
+    Kesehatan:
+      type: object
+      required: [status, db]
+      properties:
+        status: { type: string, enum: [ok, gagal] }
+        db: { type: string, enum: [ok, tidak_terjangkau] }
+
+    Peran:
+      type: string
+      enum: [mahasiswa, dosen, mitra, koordinator]
+    KodeJenis:
+      type: string
+      enum: [proposal, akhir]
+    KodeDosen:
+      type: string
+      pattern: '^[A-Za-z0-9]{2,10}$'
+      example: D01
+    Nrp:
+      type: string
+      pattern: '^[0-9]{10}$'
+      example: '5025231001'
+    KodeKelompok:
+      type: string
+      pattern: '^CP-[0-9]{4}-[0-9]-[0-9]{2}$'
+      example: CP-2026-1-07
+    StatusJadwal:
+      type: string
+      enum: [terjadwal, dibatalkan]
+
+    PermintaanMasuk:
+      type: object
+      required: [identitas, kata_sandi]
+      additionalProperties: false
+      properties:
+        identitas:
+          type: string
+          description: nrp, kode_dosen, atau kode_mitra
+        kata_sandi:
+          type: string
+          format: password
+    Token:
+      type: object
+      required: [token, kedaluwarsa, peran, wajib_ganti_sandi]
+      properties:
+        token: { type: string }
+        kedaluwarsa: { type: string, format: date-time }
+        peran: { $ref: '#/components/schemas/Peran' }
+        wajib_ganti_sandi: { type: boolean }
+    PermintaanGantiSandi:
+      type: object
+      required: [kata_sandi_lama, kata_sandi_baru]
+      additionalProperties: false
+      properties:
+        kata_sandi_lama: { type: string, format: password }
+        kata_sandi_baru:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 72
+          description: Tidak boleh sama dengan kata sandi awal atau kata sandi lama
+
+    LaporanImpor:
+      type: object
+      required: [diproses, berhasil, gagal]
+      properties:
+        diproses: { type: integer, example: 42 }
+        berhasil: { type: integer, example: 40 }
+        gagal:
+          type: array
+          items:
+            type: object
+            required: [baris, alasan]
+            properties:
+              baris: { type: integer, example: 7 }
+              alasan: { type: string, example: NRP harus 10 digit }
+
+    Kelompok:
+      type: object
+      required: [kode_kelompok, nama, pembimbing, anggota]
+      properties:
+        kode_kelompok: { $ref: '#/components/schemas/KodeKelompok' }
+        nama: { type: string }
+        pembimbing: { $ref: '#/components/schemas/KodeDosen' }
+        anggota:
+          type: array
+          items: { $ref: '#/components/schemas/Nrp' }
+    HalamanKelompok:
+      type: object
+      required: [data, halaman, per_halaman, total]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Kelompok' }
+        halaman: { type: integer }
+        per_halaman: { type: integer }
+        total: { type: integer }
+
+    Ruang:
+      type: object
+      required: [kode, nama]
+      additionalProperties: false
+      properties:
+        kode: { type: string, pattern: '^[A-Za-z0-9-]{1,20}$' }
+        nama: { type: string, minLength: 1, maxLength: 100 }
+        kapasitas:
+          type: integer
+          minimum: 1
+          nullable: true
+          description: null = tidak diketahui; pemeriksaan kapasitas dilewati
+        aktif: { type: boolean, default: true }
+    RuangUbah:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        nama: { type: string, minLength: 1, maxLength: 100 }
+        kapasitas: { type: integer, minimum: 1, nullable: true }
+        aktif: { type: boolean }
+
+    JenisSidangAtur:
+      type: object
+      required: [jendela_mulai, jendela_selesai, durasi_menit, panel_min, panel_maks]
+      additionalProperties: false
+      properties:
+        jendela_mulai: { type: string, format: date }
+        jendela_selesai:
+          type: string
+          format: date
+          description: Harus ≥ jendela_mulai
+        durasi_menit:
+          type: integer
+          minimum: 30
+          multipleOf: 30
+        panel_min: { type: integer, minimum: 1 }
+        panel_maks:
+          type: integer
+          minimum: 1
+          description: Harus ≥ panel_min
+    JenisSidang:
+      allOf:
+        - type: object
+          required: [kode]
+          properties:
+            kode: { $ref: '#/components/schemas/KodeJenis' }
+        - $ref: '#/components/schemas/JenisSidangAtur'
+
+    BlokWaktu:
+      type: object
+      required: [mulai, selesai]
+      additionalProperties: false
+      description: Interval [mulai, selesai); batas pada :00 atau :30, dalam jam kerja dan jendela tanggal
+      properties:
+        mulai: { type: string, format: date-time }
+        selesai: { type: string, format: date-time }
+    Ketersediaan:
+      type: object
+      required: [kode_dosen, jenis, blok]
+      properties:
+        kode_dosen: { $ref: '#/components/schemas/KodeDosen' }
+        jenis: { $ref: '#/components/schemas/KodeJenis' }
+        blok:
+          type: array
+          items: { $ref: '#/components/schemas/BlokWaktu' }
+    KetersediaanGanti:
+      type: object
+      required: [blok]
+      additionalProperties: false
+      properties:
+        blok:
+          type: array
+          items: { $ref: '#/components/schemas/BlokWaktu' }
+
+    JadwalBaru:
+      type: object
+      required: [kode_kelompok, jenis, kode_ruang, mulai, panel]
+      additionalProperties: false
+      properties:
+        kode_kelompok: { $ref: '#/components/schemas/KodeKelompok' }
+        jenis: { $ref: '#/components/schemas/KodeJenis' }
+        kode_ruang: { type: string }
+        mulai:
+          type: string
+          format: date-time
+          description: RFC 3339 dengan offset; menit :00 atau :30
+        panel:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          description: Antara panel_min dan panel_maks dosen; wajib memuat pembimbing
+          items: { $ref: '#/components/schemas/KodeDosen' }
+    JadwalUbah:
+      type: object
+      minProperties: 1
+      additionalProperties: false
+      properties:
+        kode_ruang: { type: string }
+        mulai: { type: string, format: date-time }
+        panel:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/KodeDosen' }
+    Jadwal:
+      type: object
+      required: [id, kode_kelompok, nama_kelompok, jenis, kode_ruang, mulai, selesai, panel, status, dibuat_pada, diubah_pada]
+      properties:
+        id: { type: integer, format: int64 }
+        kode_kelompok: { $ref: '#/components/schemas/KodeKelompok' }
+        nama_kelompok: { type: string }
+        jenis: { $ref: '#/components/schemas/KodeJenis' }
+        kode_ruang: { type: string }
+        mulai: { type: string, format: date-time }
+        selesai:
+          type: string
+          format: date-time
+          description: mulai + durasi_menit (dihitung sistem)
+        panel:
+          type: array
+          items: { $ref: '#/components/schemas/KodeDosen' }
+        status: { $ref: '#/components/schemas/StatusJadwal' }
+        dibuat_pada: { type: string, format: date-time }
+        diubah_pada: { type: string, format: date-time }
+      example:
+        id: 12
+        kode_kelompok: CP-2026-1-07
+        nama_kelompok: Kelompok Tujuh
+        jenis: proposal
+        kode_ruang: R-101
+        mulai: '2026-12-08T09:00:00+07:00'
+        selesai: '2026-12-08T09:30:00+07:00'
+        panel: [D01, D04]
+        status: terjadwal
+        dibuat_pada: '2026-11-30T10:15:00+07:00'
+        diubah_pada: '2026-11-30T10:15:00+07:00'
+    HalamanJadwal:
+      type: object
+      required: [data, halaman, per_halaman, total]
+      properties:
+        data:
+          type: array
+          items: { $ref: '#/components/schemas/Jadwal' }
+        halaman: { type: integer }
+        per_halaman: { type: integer }
+        total: { type: integer }
+
+    SlotKosong:
+      type: object
+      required: [kode_kelompok, jenis, tanggal, panel, slot]
+      properties:
+        kode_kelompok: { $ref: '#/components/schemas/KodeKelompok' }
+        jenis: { $ref: '#/components/schemas/KodeJenis' }
+        tanggal: { type: string, format: date }
+        panel:
+          type: array
+          items: { $ref: '#/components/schemas/KodeDosen' }
+        slot:
+          type: array
+          items:
+            type: object
+            required: [kode_ruang, mulai, selesai]
+            properties:
+              kode_ruang: { type: string }
+              mulai: { type: string, format: date-time }
+              selesai: { type: string, format: date-time }
