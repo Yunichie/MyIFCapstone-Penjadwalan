@@ -1,0 +1,256 @@
+/* Latar putih selebar layar: menimpa gaya global bawaan Vite (index.css / App.css)
+   yang membatasi lebar #root dan memberi latar gelap di pinggir. */
+html:has(.login-page),
+body:has(.login-page) {
+  margin: 0;
+  width: 100%;
+  min-height: 100%;
+  background: #ffffff;
+  color-scheme: light;
+}
+
+body:has(.login-page) {
+  display: block;
+  min-width: 0;
+}
+
+#root:has(.login-page) {
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 0;
+  text-align: left;
+}
+
+/* Halaman Masuk — layar penuh, logo kiri atas sejajar navbar (menu navbar di kanan atas),
+   putih dengan biru utama #0167AE. */
+
+.login-page {
+  --lp-teks: #1a1a1a;
+  --lp-teks-redup: #5b6470;
+  --lp-latar: #ffffff;
+  --lp-garis: #d9dee4;
+  --lp-garis-isian: #6b7280;
+  --lp-aksen: #0167ae;
+  --lp-aksen-hover: #01548d; /* turunan gelap #0167AE */
+  --lp-fokus: #0167ae;
+  --lp-galat-latar: #fdecec;
+  --lp-galat-garis: #b42318;
+  --lp-galat-teks: #7a1b12;
+  --lp-info-latar: #eaf3fa;
+  --lp-info-garis: #0167ae;
+  --lp-info-teks: #014f85;
+
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--lp-latar);
+  color: var(--lp-teks);
+  font-family: Inter, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  line-height: 1.5;
+  text-align: left;
+}
+
+.login-page *,
+.login-page *::before,
+.login-page *::after {
+  box-sizing: border-box;
+}
+
+/* Navbar: logo kiri, menu kanan */
+.login-page__bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  height: 4rem;
+  padding: 0 clamp(1rem, 4vw, 2.5rem);
+  background: var(--lp-latar);
+  border-bottom: 1px solid var(--lp-garis);
+}
+
+.login-page__merek {
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--lp-aksen);
+}
+
+.login-page__nav {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-left: auto;
+}
+
+/* Isi: form di tengah layar */
+.login-page__isi {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2rem clamp(1rem, 4vw, 2.5rem);
+}
+
+.login-page__kolom {
+  width: 100%;
+  max-width: 26rem;
+}
+
+.login-page__judul {
+  margin: 0 0 2rem;
+  font-size: 2rem;
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--lp-aksen);
+}
+
+/* Form */
+.login-form {
+  display: flex;
+  flex-direction: column;
+  gap: 1.25rem;
+}
+
+.login-field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.login-field__label {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.login-field__input {
+  width: 100%;
+  height: 3rem;
+  padding: 0 0.875rem;
+  font: inherit;
+  color: var(--lp-teks);
+  background: var(--lp-latar);
+  border: 1px solid var(--lp-garis-isian);
+  border-radius: 6px;
+}
+
+.login-field__input::placeholder {
+  color: var(--lp-teks-redup);
+}
+
+.login-field__input:hover {
+  border-color: var(--lp-aksen);
+}
+
+.login-field__input[aria-invalid='true'] {
+  border-color: var(--lp-galat-garis);
+}
+
+.login-field__galat {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--lp-galat-teks);
+}
+
+/* Tombol kirim */
+.login-form__kirim {
+  width: 100%;
+  height: 3rem;
+  margin-top: 0.5rem;
+  font: inherit;
+  font-weight: 600;
+  color: #ffffff;
+  background: var(--lp-aksen);
+  border: 1px solid var(--lp-aksen);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.login-form__kirim:hover:not(:disabled) {
+  background: var(--lp-aksen-hover);
+  border-color: var(--lp-aksen-hover);
+}
+
+.login-form__kirim:disabled {
+  color: var(--lp-teks-redup);
+  background: #c8cbd2;
+  border-color: #a9adb6;
+  cursor: not-allowed;
+}
+
+/* Kotak pesan di bawah tombol */
+.login-banner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 1.5rem;
+  padding: 1rem;
+  text-align: center;
+  border: 1px solid;
+  border-radius: 6px;
+}
+
+.login-banner--galat {
+  color: var(--lp-galat-teks);
+  background: var(--lp-galat-latar);
+  border-color: var(--lp-galat-garis);
+}
+
+.login-banner--info {
+  color: var(--lp-info-teks);
+  background: var(--lp-info-latar);
+  border-color: var(--lp-info-garis);
+}
+
+.login-banner__teks {
+  margin: 0;
+}
+
+.login-banner__aksi {
+  padding: 0.5rem 1rem;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.login-banner__aksi:hover:not(:disabled) {
+  background: rgb(0 0 0 / 0.06);
+}
+
+.login-banner__aksi:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+/* Fokus keyboard terlihat (FE-10) */
+.login-field__input:focus-visible,
+.login-form__kirim:focus-visible,
+.login-banner__aksi:focus-visible {
+  outline: 3px solid var(--lp-fokus);
+  outline-offset: 2px;
+}
+
+/* Layar sempit (360 px): tanpa overflow horizontal */
+@media (max-width: 480px) {
+  .login-page__bar {
+    height: 3.5rem;
+  }
+  .login-page__merek {
+    font-size: 1.25rem;
+  }
+  .login-page__isi {
+    align-items: flex-start;
+    padding-top: 2.5rem;
+  }
+  .login-page__judul {
+    font-size: 1.75rem;
+    margin-bottom: 1.5rem;
+  }
+}
