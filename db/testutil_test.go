@@ -22,11 +22,26 @@ func openTestDB(t *testing.T) *sql.DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
+	if _, err := d.Exec(prepareExtensions); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := d.Exec(`DROP SCHEMA public CASCADE; CREATE SCHEMA public`); err != nil {
 		t.Fatal(err)
 	}
 	return d
 }
+
+// prepareExtensions mirrors testdb.PrepareExtensions (importing it would be a
+// cycle): btree_gist must not live in public, which this package drops.
+const prepareExtensions = `
+SELECT pg_advisory_xact_lock(20261207);
+CREATE SCHEMA IF NOT EXISTS ext;
+CREATE EXTENSION IF NOT EXISTS btree_gist SCHEMA ext;
+DO $$ BEGIN
+  IF (SELECT extnamespace::regnamespace::text FROM pg_extension WHERE extname = 'btree_gist') <> 'ext' THEN
+    ALTER EXTENSION btree_gist SET SCHEMA ext;
+  END IF;
+END $$;`
 
 func migratedDB(t *testing.T) *sql.DB {
 	t.Helper()
