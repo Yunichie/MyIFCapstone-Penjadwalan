@@ -1,0 +1,138 @@
+diff --git a/node_modules/postman-collection/lib/superstring/dynamic-variables.js b/node_modules/postman-collection/lib/superstring/dynamic-variables.js
+index d026487..9ff3f7d 100644
+--- a/node_modules/postman-collection/lib/superstring/dynamic-variables.js
++++ b/node_modules/postman-collection/lib/superstring/dynamic-variables.js
+@@ -1,4 +1,4 @@
+-var faker = require('@faker-js/faker/locale/en'),
++var faker = require('./faker-compat'),
+     uuid = require('uuid'),
+ 
+     // locale list generated from: https://github.com/chromium/chromium/blob/master/ui/base/l10n/l10n_util.cc
+diff --git a/node_modules/postman-collection/lib/superstring/faker-compat.js b/node_modules/postman-collection/lib/superstring/faker-compat.js
+new file mode 100644
+index 0000000..822c829
+--- /dev/null
++++ b/node_modules/postman-collection/lib/superstring/faker-compat.js
+@@ -0,0 +1,122 @@
++const faker = require('@faker-js/faker/locale/en').faker;
++
++const pick = (items) => faker.helpers.arrayElement(items);
++
++const compat = new Proxy(faker, {
++  get(target, property) {
++    // Address -> Location
++    if (property === 'address') {
++      return new Proxy(target.location, {
++        get(location, key) {
++          if (key === 'streetName') {
++            return location.street;
++          }
++
++          return Reflect.get(location, key, location);
++        }
++      });
++    }
++
++    // Name -> Person
++    if (property === 'name') {
++      return {
++        ...target.person,
++        findName: (...args) => target.person.fullName(...args)
++      };
++    }
++
++    // Random namespace
++    if (property === 'random') {
++      return {
++        arrayElement: (items) => target.helpers.arrayElement(items),
++        word: () => target.lorem.word(),
++        alphaNumeric: (length) => target.string.alphanumeric(length)
++      };
++    }
++
++    // Datatype namespace
++    if (property === 'datatype') {
++      return {
++        boolean: (...args) => target.datatype.boolean(...args),
++        number: (options) => target.number.int(options),
++        uuid: () => target.string.uuid()
++      };
++    }
++
++    // Phone namespace
++    if (property === 'phone') {
++      return {
++        ...target.phone,
++        phoneNumber: (...args) => target.phone.number(...args),
++        phoneNumberFormat: () =>
++          target.phone.number({ style: 'national' })
++      };
++    }
++
++    // Commerce namespace
++    if (property === 'commerce') {
++      return {
++        ...target.commerce,
++        color: () => target.color.human()
++      };
++    }
++
++    // Company namespace
++    if (property === 'company') {
++      return {
++        ...target.company,
++        companyName: () => target.company.name(),
++        companySuffix: () =>
++          pick(['Inc', 'LLC', 'Group', 'Ltd']),
++        bs: () => target.company.buzzPhrase(),
++        bsAdjective: () => target.company.buzzAdjective(),
++        bsBuzz: () => target.company.buzzVerb(),
++        bsNoun: () => target.company.buzzNoun()
++      };
++    }
++
++    // Finance namespace
++    if (property === 'finance') {
++      return {
++        ...target.finance,
++        account: () => target.finance.accountNumber(),
++        mask: () =>
++          target.finance.creditCardNumber()
++            .replace(/\d(?=\d{4})/g, '*')
++      };
++    }
++
++    // Image namespace
++    if (property === 'image') {
++      const categories = [
++        'abstract', 'animals', 'business', 'cats',
++        'city', 'food', 'nightlife', 'fashion',
++        'people', 'nature', 'sports', 'transport'
++      ];
++
++      const image = { ...target.image };
++
++      image.imageUrl = (...args) => target.image.url(...args);
++
++      for (const category of categories) {
++        image[category] = () =>
++          target.image.url({ category });
++      }
++
++      return image;
++    }
++
++    // Internet namespace
++    if (property === 'internet') {
++      return {
++        ...target.internet,
++        userName: (...args) => target.internet.username(...args),
++        color: () => target.color.rgb({ format: 'hex' })
++      };
++    }
++
++    return Reflect.get(target, property, target);
++  }
++});
++
++module.exports = compat;
