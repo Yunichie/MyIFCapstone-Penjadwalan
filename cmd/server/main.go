@@ -9,6 +9,8 @@ import (
 	"time"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
+
+	migrasi "github.com/Yunichie/MyIFCapstone-Penjadwalan/db"
 )
 
 func main() {
@@ -21,6 +23,10 @@ func main() {
 		log.Fatal(err)
 	}
 	defer db.Close()
+
+	if err := migrasi.Migrate(context.Background(), db); err != nil {
+		log.Fatal(err)
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
