@@ -2,39 +2,9 @@ package db
 
 import (
 	"context"
-	"database/sql"
 	"io/fs"
-	"os"
 	"testing"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
 )
-
-func openTestDB(t *testing.T) *sql.DB {
-	t.Helper()
-	dsn := os.Getenv("TEST_DATABASE_URL")
-	if dsn == "" {
-		t.Skip("TEST_DATABASE_URL belum diatur")
-	}
-	d, err := sql.Open("pgx", dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { d.Close() })
-	if _, err := d.Exec(`DROP SCHEMA public CASCADE; CREATE SCHEMA public`); err != nil {
-		t.Fatal(err)
-	}
-	return d
-}
-
-func count(t *testing.T, d *sql.DB, query string) int {
-	t.Helper()
-	var n int
-	if err := d.QueryRow(query).Scan(&n); err != nil {
-		t.Fatal(err)
-	}
-	return n
-}
 
 func TestMigrateIdempotent(t *testing.T) {
 	d := openTestDB(t)
