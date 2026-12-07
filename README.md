@@ -33,3 +33,26 @@ Butuh Go 1.25+ dan Docker Compose.
    ```sh
    go test ./...
    ```
+
+## Alur kerja tim
+
+1. Aktifkan hook git sekali per clone:
+
+   ```sh
+   git config core.hooksPath .githooks
+   ```
+
+   - `pre-commit`: menolak commit kalau file `.go` yang di-stage belum `gofmt`, lalu menjalankan `go vet ./...`.
+   - `commit-msg`: menolak pesan commit yang tidak mengikuti [Conventional Commits](https://www.conventionalcommits.org/), misalnya `feat(jadwal): tambah POST /jadwal`.
+
+2. Kerjakan di branch sendiri, lalu push branch itu. CI (`.github/workflows/ci.yml`) berjalan di setiap push ke branch mana pun: cek `go mod tidy`, `gofmt`, `go vet`, dan `go test -race` dengan PostgreSQL 16.
+
+3. Setelah CI di branch itu hijau, fast-forward `main` lalu push:
+
+   ```sh
+   git checkout main && git pull
+   git merge --ff-only feat/nama-branch
+   git push
+   ```
+
+   Kalau `--ff-only` gagal karena `main` sudah maju, rebase branch ke `main`, push lagi, tunggu CI hijau, lalu ulangi.
