@@ -1,0 +1,67 @@
+package http
+
+import (
+	"context"
+	"database/sql"
+	"net/http"
+	"time"
+
+	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/apperr"
+	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/clock"
+	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/config"
+)
+
+type Pinger interface {
+	PingContext(context.Context) error
+}
+
+type Server struct {
+	db     *sql.DB
+	cfg    config.Config
+	now    clock.Source
+	routes []string
+	mux    *http.ServeMux
+}
+
+func New(db *sql.DB, cfg config.Config, now clock.Source) *Server {
+	if now == nil {
+		now = clock.Real
+	}
+	s := &Server{db: db, cfg: cfg, now: now, mux: http.NewServeMux()}
+	s.mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		writeError(w, r, apperr.NotFound("Rute tidak ditemukan"))
+	}))
+	s.handle("GET /healthz", health(db))
+	return s
+}
+
+func (s *Server) Handler() http.Handler {
+	return logRequests(recoverPanic(cors(s.cfg.CORSOrigins, s.mux)))
+}
+
+// Routes lists registered patterns (without the catch-all) for the openapi contract test.
+func (s *Server) Routes() []string {
+	return append([]string(nil), s.routes...)
+}
+
+func (s *Server) handle(pattern string, h http.Handler) {
+	s.routes = append(s.routes, pattern)
+	s.mux.Handle(pattern, h)
+}
+
+type healthBody struct {
+	Status string `json:"status"`
+	DB     string `json:"db"`
+}
+
+func health(p Pinger) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		if err := p.PingContext(ctx); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, healthBody{Status: "gagal", DB: "tidak_terjangkau"})
+			return
+		}
+		writeJSON(w, http.StatusOK, healthBody{Status: "ok", DB: "ok"})
+	}
+}

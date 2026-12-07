@@ -2,13 +2,38 @@ package http
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/clock"
+	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/config"
+	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/testdb"
 )
+
+var testNow = time.Date(2026, 12, 7, 10, 0, 0, 0, clock.WIB)
+
+func testConfig() config.Config {
+	return config.Config{
+		Port:                "8111",
+		InitialPassword:     "sandi-awal-uji",
+		CoordinatorIdentity: "KOOR1",
+		JWTSecret:           []byte(strings.Repeat("k", 32)),
+		WorkHours:           clock.WorkHours{Start: 420, End: 1200},
+		CORSOrigins:         []string{"http://fe.test"},
+	}
+}
+
+func newTestServer(t *testing.T) (*Server, *sql.DB) {
+	t.Helper()
+	d := testdb.Open(t, "http")
+	return New(d, testConfig(), func() time.Time { return testNow }), d
+}
 
 // call sends body as-is when it is a string, otherwise as JSON.
 func call(t *testing.T, h http.Handler, method, path, token string, body any) *httptest.ResponseRecorder {
