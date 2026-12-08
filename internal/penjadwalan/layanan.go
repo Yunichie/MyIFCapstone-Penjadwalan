@@ -1,0 +1,193 @@
+package penjadwalan
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/apperr"
+	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/clock"
+	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/store"
+)
+
+type Layanan struct {
+	DB  *sql.DB
+	Jam clock.WorkHours
+}
+
+type JadwalBaru struct {
+	KodeKelompok string    `json:"kode_kelompok"`
+	Jenis        string    `json:"jenis"`
+	KodeRuang    string    `json:"kode_ruang"`
+	Mulai        time.Time `json:"mulai"`
+	Panel        []string  `json:"panel"`
+}
+
+type Jadwal struct {
+	ID           int64     `json:"id"`
+	KodeKelompok string    `json:"kode_kelompok"`
+	NamaKelompok string    `json:"nama_kelompok"`
+	Jenis        string    `json:"jenis"`
+	KodeRuang    string    `json:"kode_ruang"`
+	Mulai        time.Time `json:"mulai"`
+	Selesai      time.Time `json:"selesai"`
+	Panel        []string  `json:"panel"`
+	Status       string    `json:"status"`
+	DibuatPada   time.Time `json:"dibuat_pada"`
+	DiubahPada   time.Time `json:"diubah_pada"`
+}
+
+func (l Layanan) Jadwalkan(ctx context.Context, b JadwalBaru) (Jadwal, error) {
+	if err := validasi(b); err != nil {
+		return Jadwal{}, err
+	}
+	j := Jadwal{
+		KodeKelompok: b.KodeKelompok,
+		Jenis:        b.Jenis,
+		KodeRuang:    b.KodeRuang,
+		Mulai:        b.Mulai.In(clock.WIB),
+		Panel:        slices.Sorted(slices.Values(b.Panel)),
+		Status:       "terjadwal",
+	}
+	err := store.InTx(ctx, l.DB, func(tx *sql.Tx) error {
+		ruang, err := store.KunciRuang(ctx, tx, j.KodeRuang)
+		if err != nil {
+			return temukan(err, "Ruang "+j.KodeRuang+" tidak ditemukan")
+		}
+		jenis, err := store.JenisSidangByKode(ctx, tx, j.Jenis)
+		if err != nil {
+			return temukan(err, "Jenis sidang "+j.Jenis+" tidak ditemukan")
+		}
+		kel, err := store.KelompokByKode(ctx, tx, j.KodeKelompok)
+		if err != nil {
+			return temukan(err, "Kelompok "+j.KodeKelompok+" tidak ditemukan")
+		}
+		dosen, err := store.KunciDosen(ctx, tx, j.Panel)
+		if err != nil {
+			return err
+		}
+		j.NamaKelompok = kel.Nama
+		j.Selesai = j.Mulai.Add(time.Duration(jenis.DurasiMenit) * time.Minute)
+
+		if err := l.periksaAturan(j, jenis, kel, dosen); err != nil {
+			return err
+		}
+		if orang := kel.JumlahAnggota + len(j.Panel); ruang.Kapasitas.Valid && ruang.Kapasitas.Int64 < int64(orang) {
+			return apperr.Conflict("KAPASITAS_RUANG_KURANG",
+				fmt.Sprintf("Kapasitas %s (%d) kurang dari %d orang", j.KodeRuang, ruang.Kapasitas.Int64, orang))
+		}
+		ok, err := store.RuangTersedia(ctx, tx, j.KodeRuang, j.Mulai, j.Selesai)
+		if err != nil {
+			return err
+		}
+		if !ok || !ruang.Aktif {
+			return apperr.Conflict("RUANG_TIDAK_TERSEDIA", "Ruang "+j.KodeRuang+" tidak tersedia pada waktu itu")
+		}
+		ok, err = store.KelompokTersedia(ctx, tx, j.KodeKelompok, j.Jenis, j.Mulai, j.Selesai)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return apperr.Conflict("KELOMPOK_TIDAK_TERSEDIA", "Kelompok "+j.KodeKelompok+" tidak menandai waktu itu sebagai tersedia")
+		}
+		for _, d := range j.Panel {
+			ok, err := store.DosenTersedia(ctx, tx, d, j.Jenis, j.Mulai, j.Selesai)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return apperr.Conflict("DOSEN_TIDAK_TERSEDIA", "Dosen "+d+" tidak menandai waktu itu sebagai tersedia").
+					With("kode_dosen", d)
+			}
+		}
+
+		j.ID, j.DibuatPada, err = store.InsertJadwal(ctx, tx, j.KodeKelompok, j.Jenis, j.KodeRuang, j.Mulai, j.Selesai)
+		if err != nil {
+			return konflik(err, j)
+		}
+		j.DibuatPada = j.DibuatPada.In(clock.WIB)
+		j.DiubahPada = j.DibuatPada
+		for _, d := range j.Panel {
+			if err := store.InsertPanel(ctx, tx, j.ID, d); err != nil {
+				if store.Constraint(err) == "panel_bentrok_penguji" {
+					return apperr.Conflict("BENTROK_PENGUJI", "Dosen "+d+" sudah menguji pada waktu itu").With("kode_dosen", d)
+				}
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return Jadwal{}, err
+	}
+	return j, nil
+}
+
+func validasi(b JadwalBaru) error {
+	d := map[string]string{}
+	if b.KodeKelompok == "" {
+		d["kode_kelompok"] = "wajib diisi"
+	}
+	if b.Jenis != "proposal" && b.Jenis != "akhir" {
+		d["jenis"] = "harus proposal atau akhir"
+	}
+	if b.KodeRuang == "" {
+		d["kode_ruang"] = "wajib diisi"
+	}
+	if b.Mulai.IsZero() {
+		d["mulai"] = "wajib diisi"
+	} else if !clock.AlignedTo30(b.Mulai.In(clock.WIB)) {
+		d["mulai"] = "harus pada menit :00 atau :30"
+	}
+	if len(b.Panel) == 0 {
+		d["panel"] = "wajib diisi"
+	} else if len(slices.Compact(slices.Sorted(slices.Values(b.Panel)))) != len(b.Panel) {
+		d["panel"] = "tidak boleh berisi dosen ganda"
+	}
+	if len(d) > 0 {
+		return apperr.Validation(d)
+	}
+	return nil
+}
+
+func (l Layanan) periksaAturan(j Jadwal, jenis store.JenisSidang, kel store.Kelompok, dosen []string) error {
+	d := map[string]string{}
+	hari := time.Date(j.Mulai.Year(), j.Mulai.Month(), j.Mulai.Day(), 0, 0, 0, 0, time.UTC)
+	if hari.Before(jenis.JendelaMulai) || hari.After(jenis.JendelaSelesai) {
+		d["mulai"] = "di luar jendela tanggal sidang " + j.Jenis
+	} else if !l.Jam.Covers(j.Mulai, j.Selesai) {
+		d["mulai"] = "di luar jam kerja"
+	}
+	switch {
+	case len(j.Panel) < jenis.PanelMin || len(j.Panel) > jenis.PanelMaks:
+		d["panel"] = fmt.Sprintf("harus berisi %d sampai %d dosen", jenis.PanelMin, jenis.PanelMaks)
+	case !slices.Contains(j.Panel, kel.Pembimbing):
+		d["panel"] = "wajib memuat pembimbing " + kel.Pembimbing
+	case len(dosen) != len(j.Panel):
+		d["panel"] = "hanya boleh berisi akun dosen"
+	}
+	if len(d) > 0 {
+		return apperr.Validation(d)
+	}
+	return nil
+}
+
+func konflik(err error, j Jadwal) error {
+	switch store.Constraint(err) {
+	case "jadwal_bentrok_ruang":
+		return apperr.Conflict("BENTROK_RUANG", "Ruang "+j.KodeRuang+" sudah dipakai pada waktu itu")
+	case "jadwal_satu_per_jenis":
+		return apperr.Conflict("KELOMPOK_SUDAH_TERJADWAL", j.KodeKelompok+" sudah terjadwal untuk sidang "+j.Jenis)
+	}
+	return err
+}
+
+func temukan(err error, pesan string) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return apperr.NotFound(pesan)
+	}
+	return err
+}

@@ -1,0 +1,190 @@
+package penjadwalan_test
+
+import (
+	"context"
+	"database/sql"
+	"fmt"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/apperr"
+	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/clock"
+	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/penjadwalan"
+	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/testdb"
+)
+
+const fixtures = `
+INSERT INTO akun (identitas, peran, nama, email, hash_sandi) VALUES
+  ('D01', 'dosen', 'Dosen Satu', 'd01@contoh.test', 'x'),
+  ('D02', 'dosen', 'Dosen Dua', 'd02@contoh.test', 'x'),
+  ('D03', 'dosen', 'Dosen Tiga', 'd03@contoh.test', 'x'),
+  ('5025000001', 'mahasiswa', 'Mahasiswa Satu', 'm1@contoh.test', 'x'),
+  ('5025000002', 'mahasiswa', 'Mahasiswa Dua', 'm2@contoh.test', 'x');
+INSERT INTO kelompok (kode_kelompok, nama, pembimbing)
+  SELECT format('CP-2026-1-%s', lpad(i::text, 2, '0')), 'Kelompok ' || i, 'D01' FROM generate_series(1, 51) i;
+INSERT INTO anggota_kelompok VALUES ('CP-2026-1-01', '5025000001'), ('CP-2026-1-01', '5025000002');
+INSERT INTO ketersediaan_dosen (kode_dosen, jenis, rentang) VALUES
+  ('D01', 'proposal', '[2026-12-14 07:00+07, 2026-12-14 20:00+07)'),
+  ('D02', 'proposal', '[2026-12-14 07:00+07, 2026-12-14 20:00+07)');
+INSERT INTO ruang (kode, nama, kapasitas, aktif) VALUES
+  ('KECIL', 'Ruang Kecil', 3, true),
+  ('TERBATAS', 'Ruang Terbatas', 12, true),
+  ('MATI', 'Ruang Mati', 12, false);
+INSERT INTO ketersediaan_ruang (kode_ruang, rentang) VALUES ('TERBATAS', '[2026-12-14 07:00+07, 2026-12-14 09:00+07)');
+INSERT INTO ketersediaan_kelompok (kode_kelompok, jenis, rentang) VALUES
+  ('CP-2026-1-51', 'proposal', '[2026-12-14 13:00+07, 2026-12-14 14:00+07)');`
+
+func setup(t *testing.T) (penjadwalan.Layanan, *sql.DB) {
+	t.Helper()
+	d := testdb.Open(t, "penjadwalan")
+	if _, err := d.Exec(fixtures); err != nil {
+		t.Fatal(err)
+	}
+	return penjadwalan.Layanan{DB: d, Jam: clock.WorkHours{Start: 7 * 60, End: 20 * 60}}, d
+}
+
+func jam(tanggal, hhmm string) time.Time {
+	t, err := time.Parse("2006-01-02 15:04 -0700", tanggal+" "+hhmm+" +0700")
+	if err != nil {
+		panic(err)
+	}
+	return t
+}
+
+func baru(kelompok, ruang, mulai string, panel ...string) penjadwalan.JadwalBaru {
+	return penjadwalan.JadwalBaru{
+		KodeKelompok: kelompok,
+		Jenis:        "proposal",
+		KodeRuang:    ruang,
+		Mulai:        jam("2026-12-14", mulai),
+		Panel:        panel,
+	}
+}
+
+func kode(err error) string {
+	if e, ok := apperr.As(err); ok {
+		return e.Code
+	}
+	if err != nil {
+		return err.Error()
+	}
+	return ""
+}
+
+func TestJadwalkan(t *testing.T) {
+	l, d := setup(t)
+	j, err := l.Jadwalkan(context.Background(), baru("CP-2026-1-01", "IF-101", "09:00", "D02", "D01"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.ID == 0 || j.NamaKelompok != "Kelompok 1" || j.Status != "terjadwal" ||
+		!j.Selesai.Equal(jam("2026-12-14", "09:30")) || fmt.Sprint(j.Panel) != "[D01 D02]" {
+		t.Fatalf("got %+v", j)
+	}
+	var n int
+	if err := d.QueryRow(`SELECT count(*) FROM panel_jadwal WHERE jadwal_id = $1`, j.ID).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("panel rows = %d, err %v", n, err)
+	}
+}
+
+func TestJadwalkanDitolak(t *testing.T) {
+	l, _ := setup(t)
+	luarJendela := baru("CP-2026-1-01", "IF-101", "09:00", "D01", "D02")
+	luarJendela.Mulai = jam("2026-12-21", "09:00")
+	cases := []struct {
+		name string
+		b    penjadwalan.JadwalBaru
+		want string
+	}{
+		{"kelompok kosong", baru("", "IF-101", "09:00", "D01", "D02"), "VALIDASI_GAGAL"},
+		{"menit tidak rata", baru("CP-2026-1-01", "IF-101", "09:15", "D01", "D02"), "VALIDASI_GAGAL"},
+		{"dosen ganda", baru("CP-2026-1-01", "IF-101", "09:00", "D01", "D01"), "VALIDASI_GAGAL"},
+		{"luar jendela", luarJendela, "VALIDASI_GAGAL"},
+		{"luar jam kerja", baru("CP-2026-1-01", "IF-101", "06:30", "D01", "D02"), "VALIDASI_GAGAL"},
+		{"panel kurang", baru("CP-2026-1-01", "IF-101", "09:00", "D01"), "VALIDASI_GAGAL"},
+		{"tanpa pembimbing", baru("CP-2026-1-01", "IF-101", "09:00", "D02", "D03"), "VALIDASI_GAGAL"},
+		{"bukan dosen", baru("CP-2026-1-01", "IF-101", "09:00", "D01", "5025000001"), "VALIDASI_GAGAL"},
+		{"kelompok tidak ada", baru("CP-2026-1-99", "IF-101", "09:00", "D01", "D02"), "TIDAK_DITEMUKAN"},
+		{"ruang tidak ada", baru("CP-2026-1-01", "X-1", "09:00", "D01", "D02"), "TIDAK_DITEMUKAN"},
+		{"kapasitas", baru("CP-2026-1-01", "KECIL", "09:00", "D01", "D02"), "KAPASITAS_RUANG_KURANG"},
+		{"ruang nonaktif", baru("CP-2026-1-01", "MATI", "09:00", "D01", "D02"), "RUANG_TIDAK_TERSEDIA"},
+		{"ruang di luar blok", baru("CP-2026-1-01", "TERBATAS", "09:00", "D01", "D02"), "RUANG_TIDAK_TERSEDIA"},
+		{"kelompok di luar blok", baru("CP-2026-1-51", "IF-101", "09:00", "D01", "D02"), "KELOMPOK_TIDAK_TERSEDIA"},
+		{"dosen tanpa blok", baru("CP-2026-1-01", "IF-101", "09:00", "D01", "D03"), "DOSEN_TIDAK_TERSEDIA"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if _, err := l.Jadwalkan(context.Background(), c.b); kode(err) != c.want {
+				t.Fatalf("got %v, want %s", err, c.want)
+			}
+		})
+	}
+	for _, b := range []penjadwalan.JadwalBaru{
+		baru("CP-2026-1-01", "TERBATAS", "08:00", "D01", "D02"),
+		baru("CP-2026-1-51", "IF-102", "13:30", "D01", "D02"),
+	} {
+		if _, err := l.Jadwalkan(context.Background(), b); err != nil {
+			t.Fatalf("%+v: %v", b, err)
+		}
+	}
+}
+
+func TestJadwalkanBentrok(t *testing.T) {
+	l, d := setup(t)
+	ctx := context.Background()
+	if _, err := l.Jadwalkan(ctx, baru("CP-2026-1-01", "IF-101", "09:00", "D01", "D02")); err != nil {
+		t.Fatal(err)
+	}
+	_, err := l.Jadwalkan(ctx, baru("CP-2026-1-03", "IF-101", "09:00", "D01", "D02"))
+	if kode(err) != "BENTROK_RUANG" {
+		t.Fatalf("got %v", err)
+	}
+	_, err = l.Jadwalkan(ctx, baru("CP-2026-1-03", "IF-102", "09:00", "D01", "D02"))
+	if e, _ := apperr.As(err); kode(err) != "BENTROK_PENGUJI" || e.Detail["kode_dosen"] != "D01" {
+		t.Fatalf("got %v", err)
+	}
+	_, err = l.Jadwalkan(ctx, baru("CP-2026-1-01", "IF-102", "10:00", "D01", "D02"))
+	if kode(err) != "KELOMPOK_SUDAH_TERJADWAL" {
+		t.Fatalf("got %v", err)
+	}
+	var n int
+	if err := d.QueryRow(`SELECT count(*) FROM jadwal`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("jadwal rows = %d, err %v", n, err)
+	}
+}
+
+func TestJadwalkanKonkuren(t *testing.T) {
+	l, d := setup(t)
+	const n = 50
+	for round := range 20 {
+		if _, err := d.Exec(`DELETE FROM jadwal`); err != nil {
+			t.Fatal(err)
+		}
+		start := make(chan struct{})
+		errs := make([]error, n)
+		var wg sync.WaitGroup
+		for i := range n {
+			wg.Go(func() {
+				<-start
+				kelompok := fmt.Sprintf("CP-2026-1-%02d", i+1)
+				_, errs[i] = l.Jadwalkan(context.Background(), baru(kelompok, "IF-101", "09:00", "D01", "D02"))
+			})
+		}
+		close(start)
+		wg.Wait()
+		ok := 0
+		for _, err := range errs {
+			switch kode(err) {
+			case "":
+				ok++
+			case "BENTROK_RUANG":
+			default:
+				t.Fatalf("round %d: unexpected error %v", round, err)
+			}
+		}
+		if ok != 1 {
+			t.Fatalf("round %d: %d succeeded, want 1", round, ok)
+		}
+	}
+}
