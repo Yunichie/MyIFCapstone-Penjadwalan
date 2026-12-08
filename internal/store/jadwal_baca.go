@@ -1,0 +1,79 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"strings"
+	"time"
+)
+
+type BarisJadwal struct {
+	ID           int64
+	KodeKelompok string
+	NamaKelompok string
+	Jenis        string
+	KodeRuang    string
+	Mulai        time.Time
+	Selesai      time.Time
+	Panel        []string
+	Status       string
+	DibuatPada   time.Time
+	DiubahPada   time.Time
+}
+
+// Panel dibaca dengan string_agg karena database/sql + pgx tidak memindai
+const kolomJadwal = `
+SELECT j.id, j.kode_kelompok, k.nama, j.jenis, j.kode_ruang,
+       lower(j.rentang), upper(j.rentang), j.status, j.dibuat_pada, j.diubah_pada,
+       (SELECT string_agg(p2.kode_dosen, ',' ORDER BY p2.kode_dosen)
+          FROM panel_jadwal p2 WHERE p2.jadwal_id = j.id)
+FROM jadwal j
+JOIN kelompok k ON k.kode_kelompok = j.kode_kelompok`
+
+const pilihJadwalSaya = kolomJadwal + `
+WHERE j.status = 'terjadwal'
+  AND ($2::text = '' OR j.jenis = $2::text)
+  AND `
+
+const urutJadwalSaya = `
+ORDER BY lower(j.rentang), j.id`
+
+const milikDosen = `EXISTS (SELECT 1 FROM panel_jadwal p WHERE p.jadwal_id = j.id AND p.kode_dosen = $1)`
+
+const milikMahasiswa = `j.kode_kelompok IN (SELECT a.kode_kelompok FROM anggota_kelompok a WHERE a.nrp = $1)`
+
+func JadwalDosen(ctx context.Context, q Querier, kodeDosen, jenis string) ([]BarisJadwal, error) {
+	return jadwalSaya(ctx, q, pilihJadwalSaya+milikDosen+urutJadwalSaya, kodeDosen, jenis)
+}
+
+func JadwalMahasiswa(ctx context.Context, q Querier, nrp, jenis string) ([]BarisJadwal, error) {
+	return jadwalSaya(ctx, q, pilihJadwalSaya+milikMahasiswa+urutJadwalSaya, nrp, jenis)
+}
+
+func jadwalSaya(ctx context.Context, q Querier, query, identitas, jenis string) ([]BarisJadwal, error) {
+	rows, err := q.QueryContext(ctx, query, identitas, jenis)
+	if err != nil {
+		return nil, err
+	}
+	return pindaiJadwal(rows)
+}
+
+// pindaiJadwal membaca semua baris (kolom sesuai kolomJadwal) lalu menutup rows.
+func pindaiJadwal(rows *sql.Rows) ([]BarisJadwal, error) {
+	defer rows.Close()
+	hasil := []BarisJadwal{}
+	for rows.Next() {
+		var b BarisJadwal
+		var panel sql.NullString
+		if err := rows.Scan(&b.ID, &b.KodeKelompok, &b.NamaKelompok, &b.Jenis, &b.KodeRuang,
+			&b.Mulai, &b.Selesai, &b.Status, &b.DibuatPada, &b.DiubahPada, &panel); err != nil {
+			return nil, err
+		}
+		b.Panel = []string{}
+		if panel.Valid && panel.String != "" {
+			b.Panel = strings.Split(panel.String, ",")
+		}
+		hasil = append(hasil, b)
+	}
+	return hasil, rows.Err()
+}
