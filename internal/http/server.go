@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/apperr"
+	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/auth"
 	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/clock"
 	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/config"
 )
@@ -21,6 +22,7 @@ type Server struct {
 	now    clock.Source
 	routes []string
 	mux    *http.ServeMux
+	auth   *auth.Service
 }
 
 func New(db *sql.DB, cfg config.Config, now clock.Source) *Server {
@@ -28,10 +30,18 @@ func New(db *sql.DB, cfg config.Config, now clock.Source) *Server {
 		now = clock.Real
 	}
 	s := &Server{db: db, cfg: cfg, now: now, mux: http.NewServeMux()}
+	s.auth = &auth.Service{
+		DB:              db,
+		Issuer:          auth.Issuer{Secret: cfg.JWTSecret, Now: now},
+		Limiter:         auth.NewLimiter(now),
+		InitialPassword: cfg.InitialPassword,
+	}
 	s.mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, apperr.NotFound("Rute tidak ditemukan"))
 	}))
 	s.handle("GET /healthz", health(db))
+	s.handle("POST /api/v1/auth/masuk", http.HandlerFunc(s.login))
+	s.handle("POST /api/v1/auth/ganti-sandi", s.requireAuthForPasswordChange(s.changePassword))
 	return s
 }
 

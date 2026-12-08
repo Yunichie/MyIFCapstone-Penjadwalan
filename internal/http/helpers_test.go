@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/auth"
 	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/clock"
 	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/config"
 	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/testdb"
@@ -35,8 +36,8 @@ func newTestServer(t *testing.T) (*Server, *sql.DB) {
 	return New(d, testConfig(), func() time.Time { return testNow }), d
 }
 
-// call sends body as-is when it is a string, otherwise as JSON.
-func call(t *testing.T, h http.Handler, method, path, token string, body any) *httptest.ResponseRecorder {
+// newJSONRequest sends body as-is when it is a string, otherwise as JSON.
+func newJSONRequest(t *testing.T, method, path string, body any) *http.Request {
 	t.Helper()
 	var r io.Reader
 	switch b := body.(type) {
@@ -54,12 +55,22 @@ func call(t *testing.T, h http.Handler, method, path, token string, body any) *h
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
+	return req
+}
+
+func serve(h http.Handler, req *http.Request) *httptest.ResponseRecorder {
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 	return w
+}
+
+func call(t *testing.T, h http.Handler, method, path, token string, body any) *httptest.ResponseRecorder {
+	t.Helper()
+	req := newJSONRequest(t, method, path, body)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	return serve(h, req)
 }
 
 func errorCode(t *testing.T, w *httptest.ResponseRecorder) string {
@@ -73,4 +84,42 @@ func errorCode(t *testing.T, w *httptest.ResponseRecorder) string {
 		t.Fatalf("body %q: %v", w.Body.String(), err)
 	}
 	return b.Error.Kode
+}
+
+func errorMessage(t *testing.T, w *httptest.ResponseRecorder) string {
+	t.Helper()
+	var b struct {
+		Error struct {
+			Pesan string `json:"pesan"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &b); err != nil {
+		t.Fatalf("body %q: %v", w.Body.String(), err)
+	}
+	return b.Error.Pesan
+}
+
+const testPassword = "sandi-uji-123"
+
+func createAkun(t *testing.T, d *sql.DB, identitas, peran string, mustChange bool) {
+	t.Helper()
+	h, err := auth.HashPassword(testPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = d.Exec(`INSERT INTO akun (identitas, peran, nama, email, hash_sandi, wajib_ganti_sandi) VALUES ($1, $2, 'Uji', 'uji@contoh.test', $3, $4)`,
+		identitas, peran, h, mustChange)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func tokenFor(t *testing.T, s *Server, identitas, peran string) string {
+	t.Helper()
+	createAkun(t, s.db, identitas, peran, false)
+	tok, _, err := s.auth.Issuer.Issue(auth.User{Identitas: identitas, Peran: peran})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tok
 }
