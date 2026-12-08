@@ -724,7 +724,10 @@ components:
       description: |
         Bertentangan dengan keadaan data. Kode yang mungkin:
         BENTROK_RUANG, BENTROK_PENGUJI, KELOMPOK_SUDAH_TERJADWAL, DOSEN_TIDAK_TERSEDIA,
-        KAPASITAS_RUANG_KURANG, JADWAL_DIBATALKAN (hanya PATCH).
+        RUANG_TIDAK_TERSEDIA (ruang nonaktif atau di luar blok ketersediaannya; ruang tanpa blok
+        dianggap selalu tersedia), KELOMPOK_TIDAK_TERSEDIA (di luar blok ketersediaan kelompok;
+        kelompok tanpa blok dianggap selalu tersedia), KAPASITAS_RUANG_KURANG (anggota + panel
+        melebihi kapasitas), JADWAL_DIBATALKAN (hanya PATCH).
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
