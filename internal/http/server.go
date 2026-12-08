@@ -9,6 +9,7 @@ import (
 	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/apperr"
 	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/clock"
 	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/config"
+	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/penjadwalan"
 )
 
 type Pinger interface {
@@ -21,17 +22,19 @@ type Server struct {
 	now    clock.Source
 	routes []string
 	mux    *http.ServeMux
+	jadwal penjadwalan.Layanan
 }
 
 func New(db *sql.DB, cfg config.Config, now clock.Source) *Server {
 	if now == nil {
 		now = clock.Real
 	}
-	s := &Server{db: db, cfg: cfg, now: now, mux: http.NewServeMux()}
+	s := &Server{db: db, cfg: cfg, now: now, mux: http.NewServeMux(), jadwal: penjadwalan.Layanan{DB: db, Jam: cfg.WorkHours}}
 	s.mux.Handle("/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, apperr.NotFound("Rute tidak ditemukan"))
 	}))
 	s.handle("GET /healthz", health(db))
+	s.handle("POST /api/v1/jadwal", http.HandlerFunc(s.jadwalkan))
 	return s
 }
 
