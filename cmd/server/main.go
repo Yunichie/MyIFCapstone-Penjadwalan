@@ -15,6 +15,7 @@ import (
 	_ "github.com/jackc/pgx/v5/stdlib"
 
 	migrasi "github.com/Yunichie/MyIFCapstone-Penjadwalan/db"
+	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/auth"
 	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/clock"
 	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/config"
 	apihttp "github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/http"
@@ -63,6 +64,9 @@ func run() error {
 	}
 	defer db.Close()
 	if err := migrasi.Migrate(ctx, db); err != nil {
+		return err
+	}
+	if err := auth.EnsureCoordinator(ctx, db, cfg.CoordinatorIdentity, cfg.InitialPassword); err != nil {
 		return err
 	}
 
