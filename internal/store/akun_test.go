@@ -67,3 +67,34 @@ func TestCreateAkunIfMissing(t *testing.T) {
 		t.Fatalf("existing akun changed: %+v", got)
 	}
 }
+
+func TestUpsertAkun(t *testing.T) {
+	d := testdb.Open(t, "store_akun_upsert")
+	ctx := context.Background()
+	a := store.Akun{Identitas: "D01", Peran: "dosen", Nama: "Dosen Satu", Email: "d1@contoh.test", HashSandi: "awal"}
+
+	if ok, err := store.UpsertAkun(ctx, d, a); err != nil || !ok {
+		t.Fatalf("insert = %v, %v", ok, err)
+	}
+	if err := store.SetPassword(ctx, d, "D01", "pribadi"); err != nil {
+		t.Fatal(err)
+	}
+
+	a.Nama, a.Email, a.HashSandi = "Dosen Baru", "baru@contoh.test", "awal-lagi"
+	if ok, err := store.UpsertAkun(ctx, d, a); err != nil || !ok {
+		t.Fatalf("update = %v, %v", ok, err)
+	}
+	got, _ := store.GetAkun(ctx, d, "D01")
+	want := store.Akun{Identitas: "D01", Peran: "dosen", Nama: "Dosen Baru", Email: "baru@contoh.test", HashSandi: "pribadi"}
+	if got != want {
+		t.Fatalf("after update: %+v", got)
+	}
+
+	a.Peran = "koordinator"
+	if ok, err := store.UpsertAkun(ctx, d, a); err != nil || ok {
+		t.Fatalf("different peran = %v, %v", ok, err)
+	}
+	if got, _ := store.GetAkun(ctx, d, "D01"); got.Peran != "dosen" {
+		t.Fatalf("peran changed: %+v", got)
+	}
+}

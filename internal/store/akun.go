@@ -37,6 +37,21 @@ func SetPassword(ctx context.Context, q Querier, identitas, hash string) error {
 	return nil
 }
 
+// UpsertAkun updates only nama and email of an existing account, never its
+// password; it reports false when the existing account has a different peran.
+func UpsertAkun(ctx context.Context, q Querier, a Akun) (bool, error) {
+	res, err := q.ExecContext(ctx,
+		`INSERT INTO akun (identitas, peran, nama, email, hash_sandi) VALUES ($1, $2, $3, $4, $5)
+		 ON CONFLICT (identitas) DO UPDATE SET nama = EXCLUDED.nama, email = EXCLUDED.email
+		 WHERE akun.peran = EXCLUDED.peran`,
+		a.Identitas, a.Peran, a.Nama, a.Email, a.HashSandi)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
 // CreateAkunIfMissing leaves an existing account untouched and reports whether it inserted one.
 func CreateAkunIfMissing(ctx context.Context, q Querier, a Akun) (bool, error) {
 	res, err := q.ExecContext(ctx,
