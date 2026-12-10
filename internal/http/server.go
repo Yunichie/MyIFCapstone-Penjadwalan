@@ -44,6 +44,7 @@ func New(db *sql.DB, cfg config.Config, now clock.Source) *Server {
 	s.handle("GET /healthz", health(db))
 	s.handle("POST /api/v1/auth/masuk", http.HandlerFunc(s.login))
 	s.handle("POST /api/v1/auth/ganti-sandi", s.requireAuthForPasswordChange(s.changePassword))
+	s.handle("POST /api/v1/impor/akun", s.requireAuth(s.importAkun, "koordinator"))
 	s.handle("POST /api/v1/jadwal", http.HandlerFunc(s.jadwalkan))
 	return s
 }
