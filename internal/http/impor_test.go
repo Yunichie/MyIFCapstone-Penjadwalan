@@ -1,6 +1,7 @@
 package http
 
 import (
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -153,5 +154,90 @@ func TestImportAkunRoles(t *testing.T) {
 	}
 	if w := postCSV(t, s, "/api/v1/impor/akun", "", akunHeader); w.Code != http.StatusUnauthorized {
 		t.Errorf("no token: status %d", w.Code)
+	}
+}
+
+const kelompokHeader = "kode_kelompok,nama,pembimbing,anggota\n"
+
+func seedKelompokAkun(t *testing.T, d *sql.DB) {
+	t.Helper()
+	createAkun(t, d, "D01", "dosen", false)
+	for _, nrp := range []string{"5025231001", "5025231002", "5025231003"} {
+		createAkun(t, d, nrp, "mahasiswa", false)
+	}
+}
+
+func anggotaOf(t *testing.T, d *sql.DB, kode string) []string {
+	t.Helper()
+	rows, err := d.Query(`SELECT nrp FROM anggota_kelompok WHERE kode_kelompok = $1 ORDER BY nrp`, kode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var nrp string
+		rows.Scan(&nrp)
+		out = append(out, nrp)
+	}
+	return out
+}
+
+func TestImportKelompokReport(t *testing.T) {
+	s, d := newTestServer(t)
+	tok := tokenFor(t, s, "KOOR1", "koordinator")
+	seedKelompokAkun(t, d)
+
+	r := decodeReport(t, postCSV(t, s, "/api/v1/impor/kelompok", tok, kelompokHeader+
+		"CP-2026-1-01,Satu,D01,5025231001\n"+
+		"CP-2026-1-02,Dua,D01,5025231002;5025231099\n"+
+		"CP-2026-1-03,Tiga,5025231003,\n"+
+		"CP-2026-1-04,Empat,D01,5025231001\n"+
+		"CP-26-1-05,Lima,D01,\n"))
+	want := csvimport.Report{Processed: 5, Succeeded: 1, Failed: []csvimport.Failure{
+		{Row: 3, Reason: "5025231099 bukan mahasiswa terdaftar"},
+		{Row: 4, Reason: "pembimbing harus dosen terdaftar"},
+		{Row: 5, Reason: "5025231001 sudah anggota CP-2026-1-01"},
+		{Row: 6, Reason: "kode kelompok harus berformat CP-YYYY-n-nn"},
+	}}
+	if !reflect.DeepEqual(r, want) {
+		t.Fatalf("report = %+v", r)
+	}
+	var n int
+	d.QueryRow(`SELECT count(*) FROM kelompok WHERE kode_kelompok = 'CP-2026-1-02'`).Scan(&n)
+	if n != 0 || len(anggotaOf(t, d, "CP-2026-1-02")) != 0 {
+		t.Fatal("a rejected row must leave no kelompok or anggota behind")
+	}
+}
+
+func TestImportKelompokAgainReplacesAnggota(t *testing.T) {
+	s, d := newTestServer(t)
+	tok := tokenFor(t, s, "KOOR1", "koordinator")
+	seedKelompokAkun(t, d)
+	decodeReport(t, postCSV(t, s, "/api/v1/impor/kelompok", tok, kelompokHeader+"CP-2026-1-07,Tujuh,D01,5025231001;5025231002\n"))
+
+	r := decodeReport(t, postCSV(t, s, "/api/v1/impor/kelompok", tok, kelompokHeader+"CP-2026-1-07,Tujuh,D01,5025231002;5025231003\n"))
+	if r.Succeeded != 1 {
+		t.Fatalf("report = %+v", r)
+	}
+	if got := anggotaOf(t, d, "CP-2026-1-07"); !reflect.DeepEqual(got, []string{"5025231002", "5025231003"}) {
+		t.Fatalf("anggota = %v", got)
+	}
+
+	decodeReport(t, postCSV(t, s, "/api/v1/impor/kelompok", tok, "kode_kelompok,nama,pembimbing\nCP-2026-1-07,Tujuh Baru,D01\n"))
+	if got := anggotaOf(t, d, "CP-2026-1-07"); len(got) != 2 {
+		t.Fatalf("without the anggota column members must be kept, got %v", got)
+	}
+}
+
+func TestImportKelompokRoles(t *testing.T) {
+	s, _ := newTestServer(t)
+	ids := map[string]string{"mahasiswa": "5025231009", "dosen": "D09", "mitra": "MTR-009"}
+	for peran, id := range ids {
+		tok := tokenFor(t, s, id, peran)
+		w := postCSV(t, s, "/api/v1/impor/kelompok", tok, kelompokHeader)
+		if w.Code != http.StatusForbidden || errorCode(t, w) != "DILARANG" {
+			t.Errorf("%s: status %d: %s", peran, w.Code, w.Body.String())
+		}
 	}
 }

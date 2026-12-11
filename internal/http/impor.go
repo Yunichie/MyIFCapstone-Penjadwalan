@@ -2,6 +2,7 @@ package http
 
 import (
 	"cmp"
+	"database/sql"
 	"errors"
 	"net/http"
 	"slices"
@@ -44,6 +45,49 @@ func (s *Server) importAkun(w http.ResponseWriter, r *http.Request) {
 		}
 		report.Succeeded++
 	}
+	writeReport(w, report)
+}
+
+var errRowRejected = errors.New("row rejected")
+
+// importKelompok saves each row in its own transaction, so one bad row
+// leaves no partial kelompok behind and does not undo the others.
+func (s *Server) importKelompok(w http.ResponseWriter, r *http.Request) {
+	rows, failures, total, err := csvimport.ParseKelompok(http.MaxBytesReader(w, r.Body, maxCSVBody))
+	if err != nil {
+		writeError(w, r, csvError(err))
+		return
+	}
+	report := csvimport.NewReport(total, failures)
+	for _, row := range rows {
+		var reason string
+		err := store.InTx(r.Context(), s.db, func(tx *sql.Tx) error {
+			var err error
+			reason, err = store.SaveKelompok(r.Context(), tx, store.KelompokRecord{
+				KodeKelompok: row.KodeKelompok,
+				Nama:         row.Nama,
+				Pembimbing:   row.Pembimbing,
+				Anggota:      row.Anggota,
+			}, row.ReplaceAnggota)
+			if err == nil && reason != "" {
+				return errRowRejected
+			}
+			return err
+		})
+		switch {
+		case errors.Is(err, errRowRejected):
+			report.Failed = append(report.Failed, csvimport.Failure{Row: row.Row, Reason: reason})
+		case err != nil:
+			writeError(w, r, err)
+			return
+		default:
+			report.Succeeded++
+		}
+	}
+	writeReport(w, report)
+}
+
+func writeReport(w http.ResponseWriter, report csvimport.Report) {
 	slices.SortFunc(report.Failed, func(a, b csvimport.Failure) int { return cmp.Compare(a.Row, b.Row) })
 	writeJSON(w, http.StatusOK, report)
 }
