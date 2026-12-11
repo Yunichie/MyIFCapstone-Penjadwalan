@@ -7,6 +7,7 @@ import (
 	"os"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/penjadwalan"
 )
@@ -89,6 +90,44 @@ func TestJadwalkanKonkuren(t *testing.T) {
 			return err
 		})
 		hitung(t, round, errs, "BENTROK_RUANG")
+		tanpaIrisan(t, d)
+	}
+}
+
+func TestBentrokPengujiKonkuren(t *testing.T) {
+	l, d := setup(t)
+	d.SetMaxOpenConns(50)
+	if _, err := d.Exec(`INSERT INTO ruang (kode, nama, kapasitas) SELECT 'R-' || i, 'Ruang ' || i, 12 FROM generate_series(1, 50) i`); err != nil {
+		t.Fatal(err)
+	}
+	for round := range 20 {
+		if _, err := d.Exec(`DELETE FROM jadwal`); err != nil {
+			t.Fatal(err)
+		}
+		errs := serbu(50, func(i int) error {
+			_, err := l.Jadwalkan(context.Background(),
+				baru(fmt.Sprintf("CP-2026-1-%02d", i+1), fmt.Sprintf("R-%d", i+1), "09:00", "D01", "D02"))
+			return err
+		})
+		hitung(t, round, errs, "BENTROK_PENGUJI")
+		tanpaIrisan(t, d)
+	}
+}
+
+func TestKelompokSudahTerjadwalKonkuren(t *testing.T) {
+	l, d := setup(t)
+	d.SetMaxOpenConns(50)
+	for round := range 20 {
+		if _, err := d.Exec(`DELETE FROM jadwal`); err != nil {
+			t.Fatal(err)
+		}
+		errs := serbu(20, func(i int) error {
+			b := baru("CP-2026-1-01", "IF-101", "07:00", "D01", "D02")
+			b.Mulai = b.Mulai.Add(time.Duration(i) * 30 * time.Minute)
+			_, err := l.Jadwalkan(context.Background(), b)
+			return err
+		})
+		hitung(t, round, errs, "KELOMPOK_SUDAH_TERJADWAL")
 		tanpaIrisan(t, d)
 	}
 }
