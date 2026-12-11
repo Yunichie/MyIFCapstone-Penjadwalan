@@ -51,6 +51,7 @@ func New(db *sql.DB, cfg config.Config, now clock.Source) *Server {
 	s.handle("POST /api/v1/ruang", s.requireAuth(s.createRuang, "koordinator"))
 	s.handle("PATCH /api/v1/ruang/{kode}", s.requireAuth(s.patchRuang, "koordinator"))
 	s.handle("POST /api/v1/jadwal", s.requireAuth(s.jadwalkan, "koordinator"))
+	s.handle("GET /api/v1/jadwal/slot-kosong", s.requireAuth(s.slotKosong, "koordinator"))
 	s.handle("PATCH /api/v1/jadwal/{id}", s.requireAuth(s.pindahkan, "koordinator"))
 	s.handle("POST /api/v1/jadwal/{id}/batal", s.requireAuth(s.batalkan, "koordinator"))
 	return s

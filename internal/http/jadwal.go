@@ -3,6 +3,7 @@ package http
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/apperr"
 	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/penjadwalan"
@@ -61,4 +62,23 @@ func idJadwal(r *http.Request) (int64, error) {
 		return 0, apperr.NotFound("Jadwal tidak ditemukan")
 	}
 	return id, nil
+}
+
+func (s *Server) slotKosong(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	var panel []string
+	if raw := q.Get("panel"); raw != "" {
+		panel = strings.Split(raw, ",")
+	}
+	slot, err := s.jadwal.SlotKosong(r.Context(), penjadwalan.CariSlot{
+		KodeKelompok: q.Get("kode_kelompok"),
+		Jenis:        q.Get("jenis"),
+		Tanggal:      q.Get("tanggal"),
+		Panel:        panel,
+	})
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, slot)
 }

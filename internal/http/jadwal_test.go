@@ -114,3 +114,41 @@ func TestPindahBatalHTTP(t *testing.T) {
 		t.Fatalf("got %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestSlotKosongHTTP(t *testing.T) {
+	s, d := newTestServer(t)
+	if _, err := d.Exec(jadwalFixtures); err != nil {
+		t.Fatal(err)
+	}
+	koor := tokenFor(t, s, "KOOR1", "koordinator")
+	dosen := tokenFor(t, s, "D09", "dosen")
+	h := s.Handler()
+	url := "/api/v1/jadwal/slot-kosong?kode_kelompok=CP-2026-1-01&jenis=proposal&tanggal=2026-12-14"
+
+	if w := call(t, h, "GET", url+"&panel=D01,D02", "", nil); w.Code != 401 || errorCode(t, w) != "TIDAK_TERAUTENTIKASI" {
+		t.Fatalf("got %d %s", w.Code, w.Body.String())
+	}
+	if w := call(t, h, "GET", url+"&panel=D01,D02", dosen, nil); w.Code != 403 || errorCode(t, w) != "DILARANG" {
+		t.Fatalf("got %d %s", w.Code, w.Body.String())
+	}
+	w := call(t, h, "GET", url+"&panel=D01,D02", koor, nil)
+	var b struct {
+		Slot []struct {
+			KodeRuang string `json:"kode_ruang"`
+			Mulai     string `json:"mulai"`
+		} `json:"slot"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &b); w.Code != 200 || err != nil || len(b.Slot) != 52 ||
+		b.Slot[0].KodeRuang != "IF-101" || b.Slot[0].Mulai != "2026-12-14T07:00:00+07:00" {
+		t.Fatalf("got %d %s", w.Code, w.Body.String())
+	}
+	if w := call(t, h, "GET", url, koor, nil); w.Code != 422 || errorCode(t, w) != "VALIDASI_GAGAL" {
+		t.Fatalf("got %d %s", w.Code, w.Body.String())
+	}
+	if w := call(t, h, "POST", "/api/v1/jadwal", koor, jadwalBody()); w.Code != 201 {
+		t.Fatalf("got %d %s", w.Code, w.Body.String())
+	}
+	if w := call(t, h, "GET", url+"&panel=D01,D02", koor, nil); w.Code != 409 || errorCode(t, w) != "KELOMPOK_SUDAH_TERJADWAL" {
+		t.Fatalf("got %d %s", w.Code, w.Body.String())
+	}
+}
