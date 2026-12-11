@@ -96,3 +96,67 @@ func (s *Server) putMyAvailability(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, lecturerAvailabilityBody{KodeDosen: kodeDosen, Jenis: jenis, Blok: blok})
 }
+
+type roomAvailabilityBody struct {
+	KodeRuang string              `json:"kode_ruang"`
+	Blok      []availability.Blok `json:"blok"`
+}
+
+func roomNotFound(kode string) error { return apperr.NotFound("Ruang " + kode + " tidak ditemukan") }
+
+func (s *Server) getRoomAvailability(w http.ResponseWriter, r *http.Request) {
+	kode := r.PathValue("kode")
+	_, err := store.GetRoom(r.Context(), s.db, kode)
+	if errors.Is(err, sql.ErrNoRows) {
+		err = roomNotFound(kode)
+	}
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	blok, err := store.GetRoomAvailability(r.Context(), s.db, kode)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, roomAvailabilityBody{KodeRuang: kode, Blok: blok})
+}
+
+func (s *Server) putRoomAvailability(w http.ResponseWriter, r *http.Request) {
+	kode := r.PathValue("kode")
+	var req putAvailabilityRequest
+	if err := decodeJSON(w, r, &req); err != nil {
+		writeError(w, r, err)
+		return
+	}
+	if req.Blok == nil {
+		writeError(w, r, apperr.Validation(map[string]string{"blok": "wajib diisi"}))
+		return
+	}
+	blok, detail := availability.Normalize(*req.Blok, s.cfg.WorkHours, nil)
+	if detail != nil {
+		writeError(w, r, apperr.Validation(detail))
+		return
+	}
+
+	var usedBy int64
+	err := store.InTx(r.Context(), s.db, func(tx *sql.Tx) error {
+		var err error
+		usedBy, err = store.ReplaceRoomAvailability(r.Context(), tx, kode, blok)
+		if err == nil && usedBy != 0 {
+			return errUncovered
+		}
+		return err
+	})
+	switch {
+	case errors.Is(err, errUncovered):
+		err = apperr.Conflict("KETERSEDIAAN_DIPAKAI", "Waktu yang dihapus sudah dipakai jadwal sidang").With("jadwal_id", usedBy)
+	case errors.Is(err, sql.ErrNoRows):
+		err = roomNotFound(kode)
+	}
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, roomAvailabilityBody{KodeRuang: kode, Blok: blok})
+}

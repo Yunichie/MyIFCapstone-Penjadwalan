@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -216,6 +217,96 @@ func TestAvailabilityRoles(t *testing.T) {
 			}
 			if w.Code != want {
 				t.Errorf("%s %s %s: status %d, want %d", peran, rt.method, rt.path, w.Code, want)
+			}
+		}
+	}
+}
+
+func putRoomBlocks(t *testing.T, s *Server, tok, kode string, blocks ...blokJSON) *httptest.ResponseRecorder {
+	t.Helper()
+	if blocks == nil {
+		blocks = []blokJSON{}
+	}
+	return call(t, s.Handler(), "PUT", "/api/v1/ruang/"+kode+"/ketersediaan", tok, map[string]any{"blok": blocks})
+}
+
+func getRoomBlocks(t *testing.T, s *Server, tok string) []blokJSON {
+	t.Helper()
+	w := call(t, s.Handler(), "GET", "/api/v1/ruang/IF-101/ketersediaan", tok, nil)
+	var b struct {
+		KodeRuang string     `json:"kode_ruang"`
+		Blok      []blokJSON `json:"blok"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &b); err != nil || w.Code != http.StatusOK || b.KodeRuang != "IF-101" || b.Blok == nil {
+		t.Fatalf("GET status %d: %s", w.Code, w.Body.String())
+	}
+	return b.Blok
+}
+
+func TestRoomAvailabilityRoundTrip(t *testing.T) {
+	s, _ := newTestServer(t)
+	tok := tokenFor(t, s, "KOOR1", "koordinator")
+	expectBlocks(t, getRoomBlocks(t, s, tok))
+
+	monday := blokJSON{"2027-03-01T08:00:00+07:00", "2027-03-01T12:00:00+07:00"}
+	if w := putRoomBlocks(t, s, tok, "IF-101", blok14("13:00", "14:00"), blok14("08:00", "09:00"), blok14("09:00", "10:00"), monday); w.Code != http.StatusOK {
+		t.Fatalf("PUT status %d: %s", w.Code, w.Body.String())
+	}
+	expectBlocks(t, getRoomBlocks(t, s, tok), blok14("08:00", "10:00"), blok14("13:00", "14:00"), monday)
+}
+
+func TestRoomAvailabilityUnknownRoom(t *testing.T) {
+	s, _ := newTestServer(t)
+	tok := tokenFor(t, s, "KOOR1", "koordinator")
+	for _, w := range []*httptest.ResponseRecorder{
+		call(t, s.Handler(), "GET", "/api/v1/ruang/R-404/ketersediaan", tok, nil),
+		putRoomBlocks(t, s, tok, "R-404", blok14("08:00", "09:00")),
+	} {
+		if w.Code != http.StatusNotFound || errorCode(t, w) != "TIDAK_DITEMUKAN" {
+			t.Errorf("status %d: %s", w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestRoomAvailabilityValidation(t *testing.T) {
+	s, _ := newTestServer(t)
+	tok := tokenFor(t, s, "KOOR1", "koordinator")
+
+	w := putRoomBlocks(t, s, tok, "IF-101", blok14("19:30", "20:30"))
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"blok[0]"`) {
+		t.Fatalf("status %d: %s", w.Code, w.Body.String())
+	}
+	w = call(t, s.Handler(), "PUT", "/api/v1/ruang/IF-101/ketersediaan", tok, `{}`)
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"blok":"wajib diisi"`) {
+		t.Fatalf("status %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestRoomAvailabilityInUse(t *testing.T) {
+	s, d := newTestServer(t)
+	tok := tokenFor(t, s, "KOOR1", "koordinator")
+	createAccount(t, d, "D01", "dosen", false)
+	putRoomBlocks(t, s, tok, "IF-101", blok14("08:00", "12:00"))
+	id := scheduleWithPanel(t, d, "09:00", "09:30", "terjadwal", "D01")
+
+	w := putRoomBlocks(t, s, tok, "IF-101", blok14("10:00", "12:00"))
+	if w.Code != http.StatusConflict || errorCode(t, w) != "KETERSEDIAAN_DIPAKAI" || !strings.Contains(w.Body.String(), `"jadwal_id":`+strconv.FormatInt(id, 10)) {
+		t.Fatalf("status %d: %s", w.Code, w.Body.String())
+	}
+	expectBlocks(t, getRoomBlocks(t, s, tok), blok14("08:00", "12:00"))
+}
+
+func TestRoomAvailabilityRoles(t *testing.T) {
+	s, _ := newTestServer(t)
+	ids := map[string]string{"mahasiswa": "5025231009", "dosen": "D09", "mitra": "MTR-009"}
+	for peran, id := range ids {
+		tok := tokenFor(t, s, id, peran)
+		for _, w := range []*httptest.ResponseRecorder{
+			call(t, s.Handler(), "GET", "/api/v1/ruang/IF-101/ketersediaan", tok, nil),
+			putRoomBlocks(t, s, tok, "IF-101"),
+		} {
+			if w.Code != http.StatusForbidden || errorCode(t, w) != "DILARANG" {
+				t.Errorf("%s: status %d", peran, w.Code)
 			}
 		}
 	}
