@@ -22,6 +22,7 @@ func openTestDB(t *testing.T) *sql.DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { d.Close() })
+	d.SetMaxOpenConns(20)
 	if _, err := d.Exec(prepareExtensions); err != nil {
 		t.Fatal(err)
 	}
