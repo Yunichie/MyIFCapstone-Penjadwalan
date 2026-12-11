@@ -107,3 +107,60 @@ func TestReplaceLecturerAvailabilityInUse(t *testing.T) {
 		t.Fatalf("cancelled jadwal must not block: usedBy = %d", got)
 	}
 }
+
+func replaceRoom(t *testing.T, d *sql.DB, kode string, blocks ...availability.Blok) (int64, error) {
+	t.Helper()
+	var usedBy int64
+	err := store.InTx(context.Background(), d, func(tx *sql.Tx) error {
+		var err error
+		usedBy, err = store.ReplaceRoomAvailability(context.Background(), tx, kode, blocks)
+		if err == nil && usedBy != 0 {
+			return errRollback
+		}
+		return err
+	})
+	if errors.Is(err, errRollback) {
+		err = nil
+	}
+	return usedBy, err
+}
+
+func roomBlocks(t *testing.T, d *sql.DB) []availability.Blok {
+	t.Helper()
+	got, err := store.GetRoomAvailability(context.Background(), d, "IF-101")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestReplaceRoomAvailability(t *testing.T) {
+	d := testdb.Open(t, "store_ketersediaan_ruang")
+	seedAccount(t, d)
+
+	if id, err := replaceRoom(t, d, "IF-101", blok("13:00", "14:00"), blok("08:00", "12:00")); id != 0 || err != nil {
+		t.Fatalf("replace = %d, %v", id, err)
+	}
+	sameBlocks(t, roomBlocks(t, d), blok("08:00", "12:00"), blok("13:00", "14:00"))
+
+	if _, err := replaceRoom(t, d, "R-404"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("missing room err = %v", err)
+	}
+
+	if _, err := d.Exec(`INSERT INTO kelompok (kode_kelompok, nama, pembimbing) VALUES ('CP-2026-1-01', 'Satu', 'D01')`); err != nil {
+		t.Fatal(err)
+	}
+	id := addSchedule(t, d, "CP-2026-1-01", "proposal", "IF-101", "[2026-12-14 09:00+07, 2026-12-14 09:30+07)")
+
+	if got, err := replaceRoom(t, d, "IF-101", blok("10:00", "12:00")); got != id || err != nil {
+		t.Fatalf("uncovering a schedule = %d, %v; want %d", got, err, id)
+	}
+	sameBlocks(t, roomBlocks(t, d), blok("08:00", "12:00"), blok("13:00", "14:00"))
+
+	if got, err := replaceRoom(t, d, "IF-101"); got != 0 || err != nil {
+		t.Fatalf("clearing every block leaves the room unrestricted = %d, %v", got, err)
+	}
+	if got := roomBlocks(t, d); got == nil || len(got) != 0 {
+		t.Fatalf("after clearing: %v", got)
+	}
+}

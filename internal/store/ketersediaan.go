@@ -9,22 +9,9 @@ import (
 )
 
 func GetLecturerAvailability(ctx context.Context, q Querier, kodeDosen, jenis string) ([]availability.Blok, error) {
-	rows, err := q.QueryContext(ctx,
+	return queryBlocks(ctx, q,
 		`SELECT lower(rentang), upper(rentang) FROM ketersediaan_dosen
 		 WHERE kode_dosen = $1 AND jenis = $2 ORDER BY lower(rentang)`, kodeDosen, jenis)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	blok := []availability.Blok{}
-	for rows.Next() {
-		var b availability.Blok
-		if err := rows.Scan(&b.Mulai, &b.Selesai); err != nil {
-			return nil, err
-		}
-		blok = append(blok, b)
-	}
-	return blok, rows.Err()
 }
 
 func ReplaceLecturerAvailability(ctx context.Context, q Querier, kodeDosen, jenis string, blok []availability.Blok) (usedBy int64, err error) {
@@ -42,14 +29,67 @@ func ReplaceLecturerAvailability(ctx context.Context, q Querier, kodeDosen, jeni
 			return 0, err
 		}
 	}
-	err = q.QueryRowContext(ctx,
+	return firstID(q.QueryRowContext(ctx,
 		`SELECT pj.jadwal_id FROM panel_jadwal pj JOIN jadwal j ON j.id = pj.jadwal_id
 		 WHERE pj.kode_dosen = $1 AND j.jenis = $2 AND pj.status = 'terjadwal'
 		   AND NOT coalesce((SELECT range_agg(k.rentang) FROM ketersediaan_dosen k
 		                     WHERE k.kode_dosen = $1 AND k.jenis = $2) @> pj.rentang, false)
-		 ORDER BY pj.jadwal_id LIMIT 1`, kodeDosen, jenis).Scan(&usedBy)
+		 ORDER BY pj.jadwal_id LIMIT 1`, kodeDosen, jenis))
+}
+
+func GetRoomAvailability(ctx context.Context, q Querier, kodeRuang string) ([]availability.Blok, error) {
+	return queryBlocks(ctx, q,
+		`SELECT lower(rentang), upper(rentang) FROM ketersediaan_ruang
+		 WHERE kode_ruang = $1 ORDER BY lower(rentang)`, kodeRuang)
+}
+
+func ReplaceRoomAvailability(ctx context.Context, q Querier, kodeRuang string, blok []availability.Blok) (usedBy int64, err error) {
+	var one int
+	if err := q.QueryRowContext(ctx, `SELECT 1 FROM ruang WHERE kode = $1 FOR NO KEY UPDATE`, kodeRuang).Scan(&one); err != nil {
+		return 0, err
+	}
+	if _, err := q.ExecContext(ctx, `DELETE FROM ketersediaan_ruang WHERE kode_ruang = $1`, kodeRuang); err != nil {
+		return 0, err
+	}
+	for _, b := range blok {
+		_, err := q.ExecContext(ctx,
+			`INSERT INTO ketersediaan_ruang (kode_ruang, rentang) VALUES ($1, tstzrange($2, $3, '[)'))`,
+			kodeRuang, b.Mulai, b.Selesai)
+		if err != nil {
+			return 0, err
+		}
+	}
+	return firstID(q.QueryRowContext(ctx,
+		`SELECT j.id FROM jadwal j
+		 WHERE j.kode_ruang = $1 AND j.status = 'terjadwal'
+		   AND EXISTS (SELECT 1 FROM ketersediaan_ruang WHERE kode_ruang = $1)
+		   AND NOT coalesce((SELECT range_agg(k.rentang) FROM ketersediaan_ruang k
+		                     WHERE k.kode_ruang = $1) @> j.rentang, false)
+		 ORDER BY j.id LIMIT 1`, kodeRuang))
+}
+
+func queryBlocks(ctx context.Context, q Querier, query string, args ...any) ([]availability.Blok, error) {
+	rows, err := q.QueryContext(ctx, query, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	blok := []availability.Blok{}
+	for rows.Next() {
+		var b availability.Blok
+		if err := rows.Scan(&b.Mulai, &b.Selesai); err != nil {
+			return nil, err
+		}
+		blok = append(blok, b)
+	}
+	return blok, rows.Err()
+}
+
+func firstID(row *sql.Row) (int64, error) {
+	var id int64
+	err := row.Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, nil
 	}
-	return usedBy, err
+	return id, err
 }
