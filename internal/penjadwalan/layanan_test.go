@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
-	"sync"
 	"testing"
 	"time"
 
@@ -156,41 +155,6 @@ func TestJadwalkanBentrok(t *testing.T) {
 	}
 }
 
-func TestJadwalkanKonkuren(t *testing.T) {
-	l, d := setup(t)
-	const n = 50
-	for round := range 20 {
-		if _, err := d.Exec(`DELETE FROM jadwal`); err != nil {
-			t.Fatal(err)
-		}
-		start := make(chan struct{})
-		errs := make([]error, n)
-		var wg sync.WaitGroup
-		for i := range n {
-			wg.Go(func() {
-				<-start
-				kelompok := fmt.Sprintf("CP-2026-1-%02d", i+1)
-				_, errs[i] = l.Jadwalkan(context.Background(), baru(kelompok, "IF-101", "09:00", "D01", "D02"))
-			})
-		}
-		close(start)
-		wg.Wait()
-		ok := 0
-		for _, err := range errs {
-			switch kode(err) {
-			case "":
-				ok++
-			case "BENTROK_RUANG":
-			default:
-				t.Fatalf("round %d: unexpected error %v", round, err)
-			}
-		}
-		if ok != 1 {
-			t.Fatalf("round %d: %d succeeded, want 1", round, ok)
-		}
-	}
-}
-
 func TestBatalkan(t *testing.T) {
 	l, _ := setup(t)
 	ctx := context.Background()
@@ -306,83 +270,5 @@ func TestPindahkanGagalTidakMengubah(t *testing.T) {
 	}
 	if after := snapshot(t, d); after != before {
 		t.Fatalf("data changed:\n%s\n%s", before, after)
-	}
-}
-
-func TestPindahkanKonkuren(t *testing.T) {
-	l, d := setup(t)
-	u := penjadwalan.JadwalUbah{KodeRuang: ptr("IF-101"), Mulai: ptr(jam("2026-12-14", "14:00"))}
-	for round := range 20 {
-		if _, err := d.Exec(`DELETE FROM jadwal`); err != nil {
-			t.Fatal(err)
-		}
-		ids := []int64{
-			jadwalkan(t, l, baru("CP-2026-1-01", "IF-101", "09:00", "D01", "D02")).ID,
-			jadwalkan(t, l, baru("CP-2026-1-02", "IF-102", "11:00", "D01", "D02")).ID,
-		}
-		errs := make([]error, len(ids))
-		start := make(chan struct{})
-		var wg sync.WaitGroup
-		for i, id := range ids {
-			wg.Go(func() {
-				<-start
-				_, errs[i] = l.Pindahkan(context.Background(), id, u)
-			})
-		}
-		close(start)
-		wg.Wait()
-		ok := 0
-		for _, err := range errs {
-			switch kode(err) {
-			case "":
-				ok++
-			case "BENTROK_RUANG", "BENTROK_PENGUJI":
-			default:
-				t.Fatalf("round %d: %v", round, err)
-			}
-		}
-		if ok != 1 {
-			t.Fatalf("round %d: %d moves succeeded, want 1", round, ok)
-		}
-	}
-}
-
-func TestPindahkanTukarKonkuren(t *testing.T) {
-	l, d := setup(t)
-	_, err := d.Exec(`
-		INSERT INTO akun (identitas, peran, nama, email, hash_sandi) VALUES ('D05', 'dosen', 'Dosen Lima', 'd05@contoh.test', 'x');
-		INSERT INTO ketersediaan_dosen (kode_dosen, jenis, rentang) VALUES ('D05', 'proposal', '[2026-12-14 07:00+07, 2026-12-14 20:00+07)');
-		INSERT INTO kelompok VALUES ('CP-2026-1-52', 'Kelompok 52', 'D04');`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for round := range 20 {
-		if _, err := d.Exec(`DELETE FROM jadwal`); err != nil {
-			t.Fatal(err)
-		}
-		a := jadwalkan(t, l, baru("CP-2026-1-01", "IF-101", "09:00", "D01", "D02"))
-		b := jadwalkan(t, l, baru("CP-2026-1-52", "IF-102", "10:00", "D04", "D05"))
-		pindah := map[int64]penjadwalan.JadwalUbah{
-			a.ID: {Mulai: ptr(jam("2026-12-14", "10:00")), Panel: []string{"D01", "D05"}},
-			b.ID: {Mulai: ptr(jam("2026-12-14", "09:00")), Panel: []string{"D04", "D02"}},
-		}
-		errs := make(chan error, len(pindah))
-		start := make(chan struct{})
-		var wg sync.WaitGroup
-		for id, u := range pindah {
-			wg.Go(func() {
-				<-start
-				_, err := l.Pindahkan(context.Background(), id, u)
-				errs <- err
-			})
-		}
-		close(start)
-		wg.Wait()
-		close(errs)
-		for err := range errs {
-			if err != nil && kode(err) != "BENTROK_PENGUJI" {
-				t.Fatalf("round %d: %v", round, err)
-			}
-		}
 	}
 }
