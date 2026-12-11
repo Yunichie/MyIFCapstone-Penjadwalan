@@ -53,77 +53,88 @@ func (l Layanan) Jadwalkan(ctx context.Context, b JadwalBaru) (Jadwal, error) {
 		Status:       "terjadwal",
 	}
 	err := store.InTx(ctx, l.DB, func(tx *sql.Tx) error {
-		ruang, err := store.KunciRuang(ctx, tx, j.KodeRuang)
-		if err != nil {
-			return temukan(err, "Ruang "+j.KodeRuang+" tidak ditemukan")
-		}
-		jenis, err := store.JenisSidangByKode(ctx, tx, j.Jenis)
-		if err != nil {
-			return temukan(err, "Jenis sidang "+j.Jenis+" tidak ditemukan")
-		}
-		kel, err := store.KelompokByKode(ctx, tx, j.KodeKelompok)
-		if err != nil {
-			return temukan(err, "Kelompok "+j.KodeKelompok+" tidak ditemukan")
-		}
-		dosen, err := store.KunciDosen(ctx, tx, j.Panel)
-		if err != nil {
+		if err := l.periksa(ctx, tx, &j); err != nil {
 			return err
 		}
-		j.NamaKelompok = kel.Nama
-		j.Selesai = j.Mulai.Add(time.Duration(jenis.DurasiMenit) * time.Minute)
-
-		if err := l.periksaAturan(j, jenis, kel, dosen); err != nil {
-			return err
-		}
-		if orang := kel.JumlahAnggota + len(j.Panel); ruang.Kapasitas.Valid && ruang.Kapasitas.Int64 < int64(orang) {
-			return apperr.Conflict("KAPASITAS_RUANG_KURANG",
-				fmt.Sprintf("Kapasitas %s (%d) kurang dari %d orang", j.KodeRuang, ruang.Kapasitas.Int64, orang))
-		}
-		ok, err := store.RuangTersedia(ctx, tx, j.KodeRuang, j.Mulai, j.Selesai)
-		if err != nil {
-			return err
-		}
-		if !ok || !ruang.Aktif {
-			return apperr.Conflict("RUANG_TIDAK_TERSEDIA", "Ruang "+j.KodeRuang+" tidak tersedia pada waktu itu")
-		}
-		ok, err = store.KelompokTersedia(ctx, tx, j.KodeKelompok, j.Jenis, j.Mulai, j.Selesai)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return apperr.Conflict("KELOMPOK_TIDAK_TERSEDIA", "Kelompok "+j.KodeKelompok+" tidak menandai waktu itu sebagai tersedia")
-		}
-		for _, d := range j.Panel {
-			ok, err := store.DosenTersedia(ctx, tx, d, j.Jenis, j.Mulai, j.Selesai)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				return apperr.Conflict("DOSEN_TIDAK_TERSEDIA", "Dosen "+d+" tidak menandai waktu itu sebagai tersedia").
-					With("kode_dosen", d)
-			}
-		}
-
+		var err error
 		j.ID, j.DibuatPada, err = store.InsertJadwal(ctx, tx, j.KodeKelompok, j.Jenis, j.KodeRuang, j.Mulai, j.Selesai)
 		if err != nil {
 			return konflik(err, j)
 		}
 		j.DibuatPada = j.DibuatPada.In(clock.WIB)
 		j.DiubahPada = j.DibuatPada
-		for _, d := range j.Panel {
-			if err := store.InsertPanel(ctx, tx, j.ID, d); err != nil {
-				if store.Constraint(err) == "panel_bentrok_penguji" {
-					return apperr.Conflict("BENTROK_PENGUJI", "Dosen "+d+" sudah menguji pada waktu itu").With("kode_dosen", d)
-				}
-				return err
-			}
-		}
-		return nil
+		return simpanPanel(ctx, tx, j)
 	})
 	if err != nil {
 		return Jadwal{}, err
 	}
 	return j, nil
+}
+
+func (l Layanan) periksa(ctx context.Context, tx *sql.Tx, j *Jadwal) error {
+	ruang, err := store.KunciRuang(ctx, tx, j.KodeRuang)
+	if err != nil {
+		return temukan(err, "Ruang "+j.KodeRuang+" tidak ditemukan")
+	}
+	jenis, err := store.JenisSidangByKode(ctx, tx, j.Jenis)
+	if err != nil {
+		return temukan(err, "Jenis sidang "+j.Jenis+" tidak ditemukan")
+	}
+	kel, err := store.KelompokByKode(ctx, tx, j.KodeKelompok)
+	if err != nil {
+		return temukan(err, "Kelompok "+j.KodeKelompok+" tidak ditemukan")
+	}
+	dosen, err := store.KunciDosen(ctx, tx, j.Panel)
+	if err != nil {
+		return err
+	}
+	j.NamaKelompok = kel.Nama
+	j.Selesai = j.Mulai.Add(time.Duration(jenis.DurasiMenit) * time.Minute)
+
+	if err := l.periksaAturan(*j, jenis, kel, dosen); err != nil {
+		return err
+	}
+	if orang := kel.JumlahAnggota + len(j.Panel); ruang.Kapasitas.Valid && ruang.Kapasitas.Int64 < int64(orang) {
+		return apperr.Conflict("KAPASITAS_RUANG_KURANG",
+			fmt.Sprintf("Kapasitas %s (%d) kurang dari %d orang", j.KodeRuang, ruang.Kapasitas.Int64, orang))
+	}
+	ok, err := store.RuangTersedia(ctx, tx, j.KodeRuang, j.Mulai, j.Selesai)
+	if err != nil {
+		return err
+	}
+	if !ok || !ruang.Aktif {
+		return apperr.Conflict("RUANG_TIDAK_TERSEDIA", "Ruang "+j.KodeRuang+" tidak tersedia pada waktu itu")
+	}
+	ok, err = store.KelompokTersedia(ctx, tx, j.KodeKelompok, j.Jenis, j.Mulai, j.Selesai)
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return apperr.Conflict("KELOMPOK_TIDAK_TERSEDIA", "Kelompok "+j.KodeKelompok+" tidak menandai waktu itu sebagai tersedia")
+	}
+	for _, d := range j.Panel {
+		ok, err := store.DosenTersedia(ctx, tx, d, j.Jenis, j.Mulai, j.Selesai)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return apperr.Conflict("DOSEN_TIDAK_TERSEDIA", "Dosen "+d+" tidak menandai waktu itu sebagai tersedia").
+				With("kode_dosen", d)
+		}
+	}
+	return nil
+}
+
+func simpanPanel(ctx context.Context, tx *sql.Tx, j Jadwal) error {
+	for _, d := range j.Panel {
+		if err := store.InsertPanel(ctx, tx, j.ID, d); err != nil {
+			if store.Constraint(err) == "panel_bentrok_penguji" {
+				return apperr.Conflict("BENTROK_PENGUJI", "Dosen "+d+" sudah menguji pada waktu itu").With("kode_dosen", d)
+			}
+			return err
+		}
+	}
+	return nil
 }
 
 func validasi(b JadwalBaru) error {
