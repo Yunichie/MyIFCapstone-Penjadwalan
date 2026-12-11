@@ -2,7 +2,9 @@ package penjadwalan_test
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
+	"os"
 	"sync"
 	"testing"
 
@@ -41,6 +43,40 @@ func hitung(t *testing.T, round int, errs []error, want string) {
 	}
 }
 
+func irisan(t *testing.T, d *sql.DB) int {
+	t.Helper()
+	q, err := os.ReadFile("../../docs/bukti-tanpa-irisan.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := d.Query(string(q))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	n := 0
+	for rows.Next() {
+		var jenis, kunci string
+		var a, b int64
+		if err := rows.Scan(&jenis, &kunci, &a, &b); err != nil {
+			t.Fatal(err)
+		}
+		t.Logf("irisan %s %s: jadwal %d dan %d", jenis, kunci, a, b)
+		n++
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func tanpaIrisan(t *testing.T, d *sql.DB) {
+	t.Helper()
+	if n := irisan(t, d); n != 0 {
+		t.Fatalf("%d irisan ditemukan", n)
+	}
+}
+
 func TestJadwalkanKonkuren(t *testing.T) {
 	l, d := setup(t)
 	d.SetMaxOpenConns(50)
@@ -53,6 +89,7 @@ func TestJadwalkanKonkuren(t *testing.T) {
 			return err
 		})
 		hitung(t, round, errs, "BENTROK_RUANG")
+		tanpaIrisan(t, d)
 	}
 }
 
@@ -85,6 +122,7 @@ func TestPindahkanKonkuren(t *testing.T) {
 		if ok != 1 {
 			t.Fatalf("round %d: %d moves succeeded, want 1", round, ok)
 		}
+		tanpaIrisan(t, d)
 	}
 }
 
@@ -118,5 +156,6 @@ func TestPindahkanTukarKonkuren(t *testing.T) {
 				t.Fatalf("round %d: %v", round, err)
 			}
 		}
+		tanpaIrisan(t, d)
 	}
 }
