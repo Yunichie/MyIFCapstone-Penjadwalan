@@ -54,3 +54,24 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 	}
 	writeJSON(w, e.Status, errorBody{errorPayload{Kode: e.Code, Pesan: e.Message, Detail: e.Detail}})
 }
+
+// optional tells a field that was left out (Set false) apart from an explicit
+// null (Set true, Value nil), which PATCH bodies need.
+type optional[T any] struct {
+	Set   bool
+	Value *T
+}
+
+func (o *optional[T]) UnmarshalJSON(b []byte) error {
+	o.Set = true
+	if string(b) == "null" {
+		o.Value = nil
+		return nil
+	}
+	var v T
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	o.Value = &v
+	return nil
+}

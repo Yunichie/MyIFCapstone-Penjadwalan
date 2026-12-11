@@ -70,3 +70,26 @@ func TestWriteErrorInternal(t *testing.T) {
 		t.Fatalf("got %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestOptional(t *testing.T) {
+	var b struct {
+		A optional[int] `json:"a"`
+		B optional[int] `json:"b"`
+		C optional[int] `json:"c"`
+	}
+	r := httptest.NewRequest("PATCH", "/", strings.NewReader(`{"a":5,"b":null}`))
+	if err := decodeJSON(httptest.NewRecorder(), r, &b); err != nil {
+		t.Fatal(err)
+	}
+	if !b.A.Set || b.A.Value == nil || *b.A.Value != 5 {
+		t.Errorf("a = %+v", b.A)
+	}
+	if !b.B.Set || b.B.Value != nil {
+		t.Errorf("b = %+v", b.B)
+	}
+	if b.C.Set {
+		t.Errorf("c = %+v", b.C)
+	}
+	r = httptest.NewRequest("PATCH", "/", strings.NewReader(`{"a":"x"}`))
+	expectBadRequest(t, decodeJSON(httptest.NewRecorder(), r, &b))
+}
