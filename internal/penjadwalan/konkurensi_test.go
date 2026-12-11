@@ -3,6 +3,7 @@ package penjadwalan_test
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -10,7 +11,16 @@ import (
 	"time"
 
 	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/penjadwalan"
+	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/store"
 )
+
+func setupKonkuren(t *testing.T) (penjadwalan.Layanan, *sql.DB) {
+	t.Helper()
+	l, d := setup(t)
+	d.SetMaxOpenConns(50)
+	d.SetMaxIdleConns(50)
+	return l, d
+}
 
 func serbu(n int, f func(i int) error) []error {
 	errs := make([]error, n)
@@ -79,8 +89,7 @@ func tanpaIrisan(t *testing.T, d *sql.DB) {
 }
 
 func TestJadwalkanKonkuren(t *testing.T) {
-	l, d := setup(t)
-	d.SetMaxOpenConns(50)
+	l, d := setupKonkuren(t)
 	for round := range 20 {
 		if _, err := d.Exec(`DELETE FROM jadwal`); err != nil {
 			t.Fatal(err)
@@ -95,8 +104,7 @@ func TestJadwalkanKonkuren(t *testing.T) {
 }
 
 func TestBentrokPengujiKonkuren(t *testing.T) {
-	l, d := setup(t)
-	d.SetMaxOpenConns(50)
+	l, d := setupKonkuren(t)
 	if _, err := d.Exec(`INSERT INTO ruang (kode, nama, kapasitas) SELECT 'R-' || i, 'Ruang ' || i, 12 FROM generate_series(1, 50) i`); err != nil {
 		t.Fatal(err)
 	}
@@ -115,8 +123,7 @@ func TestBentrokPengujiKonkuren(t *testing.T) {
 }
 
 func TestKelompokSudahTerjadwalKonkuren(t *testing.T) {
-	l, d := setup(t)
-	d.SetMaxOpenConns(50)
+	l, d := setupKonkuren(t)
 	for round := range 20 {
 		if _, err := d.Exec(`DELETE FROM jadwal`); err != nil {
 			t.Fatal(err)
@@ -133,8 +140,7 @@ func TestKelompokSudahTerjadwalKonkuren(t *testing.T) {
 }
 
 func TestPindahkanKonkuren(t *testing.T) {
-	l, d := setup(t)
-	d.SetMaxOpenConns(50)
+	l, d := setupKonkuren(t)
 	u := penjadwalan.JadwalUbah{KodeRuang: ptr("IF-101"), Mulai: ptr(jam("2026-12-14", "14:00"))}
 	for round := range 20 {
 		if _, err := d.Exec(`DELETE FROM jadwal`); err != nil {
@@ -166,8 +172,7 @@ func TestPindahkanKonkuren(t *testing.T) {
 }
 
 func TestPindahkanTukarKonkuren(t *testing.T) {
-	l, d := setup(t)
-	d.SetMaxOpenConns(50)
+	l, d := setupKonkuren(t)
 	_, err := d.Exec(`
 		INSERT INTO akun (identitas, peran, nama, email, hash_sandi) VALUES ('D05', 'dosen', 'Dosen Lima', 'd05@contoh.test', 'x');
 		INSERT INTO ketersediaan_dosen (kode_dosen, jenis, rentang) VALUES ('D05', 'proposal', '[2026-12-14 07:00+07, 2026-12-14 20:00+07)');
@@ -197,4 +202,54 @@ func TestPindahkanTukarKonkuren(t *testing.T) {
 		}
 		tanpaIrisan(t, d)
 	}
+}
+
+func naif(d *sql.DB, kelompok string) error {
+	return store.InTx(context.Background(), d, func(tx *sql.Tx) error {
+		var n int
+		err := tx.QueryRow(`SELECT count(*) FROM jadwal WHERE kode_ruang = 'IF-101' AND status = 'terjadwal'
+		                    AND rentang && tstzrange('2026-12-14 09:00+07', '2026-12-14 09:30+07')`).Scan(&n)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`SELECT pg_sleep(0.05)`); err != nil {
+			return err
+		}
+		if n > 0 {
+			return errors.New("BENTROK_RUANG")
+		}
+		_, err = tx.Exec(`INSERT INTO jadwal (kode_kelompok, jenis, kode_ruang, rentang)
+		                  VALUES ($1, 'proposal', 'IF-101', tstzrange('2026-12-14 09:00+07', '2026-12-14 09:30+07'))`, kelompok)
+		return err
+	})
+}
+
+func TestNaifVsConstraint(t *testing.T) {
+	_, d := setupKonkuren(t)
+	serbuNaif := func() int {
+		errs := serbu(50, func(i int) error { return naif(d, fmt.Sprintf("CP-2026-1-%02d", i+1)) })
+		ok := 0
+		for _, err := range errs {
+			if err == nil {
+				ok++
+			}
+		}
+		return ok
+	}
+
+	if ok := serbuNaif(); ok != 1 {
+		t.Fatalf("dengan constraint: %d/50 berhasil, want 1", ok)
+	}
+	tanpaIrisan(t, d)
+	t.Logf("naif dengan constraint: 1/50 berhasil")
+
+	if _, err := d.Exec(`DELETE FROM jadwal; ALTER TABLE jadwal DROP CONSTRAINT jadwal_bentrok_ruang`); err != nil {
+		t.Fatal(err)
+	}
+	ok := serbuNaif()
+	n := irisan(t, d)
+	if ok <= 1 || n == 0 {
+		t.Fatalf("tanpa constraint: %d/50 berhasil, %d irisan; want >1 and >0", ok, n)
+	}
+	t.Logf("naif tanpa constraint: %d/50 berhasil, %d pasang irisan", ok, n)
 }
