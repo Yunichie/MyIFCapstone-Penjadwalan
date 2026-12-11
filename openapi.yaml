@@ -263,6 +263,53 @@ paths:
         '404': { $ref: '#/components/responses/TidakDitemukan' }
         '422': { $ref: '#/components/responses/ValidasiGagal' }
 
+  /api/v1/ruang/{kode}/ketersediaan:
+    parameters:
+      - $ref: '#/components/parameters/KodeRuang'
+    get:
+      tags: [ketersediaan]
+      summary: Ketersediaan ruang (koordinator; M6-12)
+      description: Ruang tanpa blok sama sekali dianggap selalu tersedia di jam kerja.
+      operationId: ketersediaanRuang
+      responses:
+        '200':
+          description: Blok ketersediaan ruang
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KetersediaanRuang' }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '403': { $ref: '#/components/responses/Dilarang' }
+        '404': { $ref: '#/components/responses/TidakDitemukan' }
+    put:
+      tags: [ketersediaan]
+      summary: Mengganti seluruh blok ketersediaan ruang (koordinator; M6-12)
+      description: |
+        Atomik seperti ketersediaan dosen, tanpa batas jendela tanggal. Ditolak bila blok baru
+        tidak lagi menutupi jadwal terjadwal di ruang itu (409 KETERSEDIAAN_DIPAKAI).
+        Mengirim blok kosong membuat ruang kembali tersedia di seluruh jam kerja.
+      operationId: gantiKetersediaanRuang
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/KetersediaanGanti' }
+      responses:
+        '200':
+          description: Ketersediaan ruang setelah diganti
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KetersediaanRuang' }
+        '400': { $ref: '#/components/responses/PermintaanRusak' }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '403': { $ref: '#/components/responses/Dilarang' }
+        '404': { $ref: '#/components/responses/TidakDitemukan' }
+        '409':
+          description: KETERSEDIAAN_DIPAKAI
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '422': { $ref: '#/components/responses/ValidasiGagal' }
+
   /api/v1/jenis-sidang:
     get:
       tags: [jenis-sidang]
@@ -933,6 +980,14 @@ components:
       properties:
         kode_dosen: { $ref: '#/components/schemas/KodeDosen' }
         jenis: { $ref: '#/components/schemas/KodeJenis' }
+        blok:
+          type: array
+          items: { $ref: '#/components/schemas/BlokWaktu' }
+    KetersediaanRuang:
+      type: object
+      required: [kode_ruang, blok]
+      properties:
+        kode_ruang: { type: string }
         blok:
           type: array
           items: { $ref: '#/components/schemas/BlokWaktu' }
