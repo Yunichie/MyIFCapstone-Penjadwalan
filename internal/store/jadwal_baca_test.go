@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -132,5 +133,29 @@ func TestMySchedulesRowContent(t *testing.T) {
 		!b.Selesai.Equal(time.Date(2026, 12, 14, 10, 30, 0, 0, wib)) ||
 		fmt.Sprint(b.Panel) != "[D01 D02]" {
 		t.Fatalf("got %+v", b)
+	}
+}
+
+func TestExportSchedules(t *testing.T) {
+	d := testdb.Open(t, "jadwal_ekspor")
+	if _, err := d.Exec(fixtureJadwalSaya); err != nil {
+		t.Fatal(err)
+	}
+	j1 := addSchedule(t, d, "CP-2026-1-01", "proposal", "IF-101", "[2026-12-14 10:00+07, 2026-12-14 10:30+07)", "D03", "D01")
+	j2 := addSchedule(t, d, "CP-2026-1-02", "proposal", "IF-102", "[2026-12-14 09:00+07, 2026-12-14 09:30+07)", "D02")
+	addSchedule(t, d, "CP-2026-1-01", "akhir", "IF-101", "[2027-01-11 09:00+07, 2027-01-11 10:00+07)", "D01")
+	if _, err := d.Exec(`UPDATE jadwal SET status = 'dibatalkan' WHERE id = $1`, j2); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := store.ExportSchedules(context.Background(), d, "proposal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ids(got) != fmt.Sprint([]int64{j2, j1}) {
+		t.Fatalf("ids = %s, want [%d %d]", ids(got), j2, j1)
+	}
+	if got[0].Status != "dibatalkan" || strings.Join(got[1].Panel, ";") != "D01;D03" || got[1].NamaKelompok != "Kelompok Satu" {
+		t.Fatalf("rows = %+v", got)
 	}
 }

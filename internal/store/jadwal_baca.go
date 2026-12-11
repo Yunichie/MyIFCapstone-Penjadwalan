@@ -77,3 +77,13 @@ func scanSchedules(rows *sql.Rows) ([]BarisJadwal, error) {
 	}
 	return hasil, rows.Err()
 }
+
+func ExportSchedules(ctx context.Context, q Querier, jenis string) ([]BarisJadwal, error) {
+	rows, err := q.QueryContext(ctx, kolomJadwal+`
+WHERE j.jenis = $1
+ORDER BY lower(j.rentang), j.id`, jenis)
+	if err != nil {
+		return nil, err
+	}
+	return scanSchedules(rows)
+}
