@@ -149,3 +149,22 @@ func UbahJadwal(ctx context.Context, q Querier, id int64, ruang string, mulai, s
 		id, ruang, mulai, selesai).Scan(&diubah)
 	return diubah, err
 }
+
+func SudahTerjadwal(ctx context.Context, q Querier, kelompok, jenis string) (bool, error) {
+	var ada bool
+	err := q.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM jadwal WHERE kode_kelompok = $1 AND jenis = $2 AND status = 'terjadwal')`,
+		kelompok, jenis).Scan(&ada)
+	return ada, err
+}
+
+func Bentrok(ctx context.Context, q Querier, ruang string, panel []string, mulai, selesai time.Time) (bool, error) {
+	var ada bool
+	err := q.QueryRowContext(ctx,
+		`SELECT EXISTS (SELECT 1 FROM jadwal
+		                WHERE kode_ruang = $1 AND status = 'terjadwal' AND rentang && tstzrange($3, $4))
+		     OR EXISTS (SELECT 1 FROM panel_jadwal
+		                WHERE kode_dosen = ANY($2) AND status = 'terjadwal' AND rentang && tstzrange($3, $4))`,
+		ruang, panel, mulai, selesai).Scan(&ada)
+	return ada, err
+}
