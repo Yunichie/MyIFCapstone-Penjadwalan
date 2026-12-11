@@ -1,0 +1,109 @@
+package store_test
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/availability"
+	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/store"
+	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/testdb"
+)
+
+func wibTime(s string) time.Time {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		panic(err)
+	}
+	return t
+}
+
+func blok(from, to string) availability.Blok {
+	return availability.Blok{Mulai: wibTime("2026-12-14T" + from + ":00+07:00"), Selesai: wibTime("2026-12-14T" + to + ":00+07:00")}
+}
+
+var errRollback = errors.New("rollback")
+
+func replaceLecturer(t *testing.T, d *sql.DB, blocks ...availability.Blok) int64 {
+	t.Helper()
+	var usedBy int64
+	err := store.InTx(context.Background(), d, func(tx *sql.Tx) error {
+		var err error
+		usedBy, err = store.ReplaceLecturerAvailability(context.Background(), tx, "D01", "proposal", blocks)
+		if err == nil && usedBy != 0 {
+			return errRollback
+		}
+		return err
+	})
+	if err != nil && !errors.Is(err, errRollback) {
+		t.Fatal(err)
+	}
+	return usedBy
+}
+
+func lecturerBlocks(t *testing.T, d *sql.DB) []availability.Blok {
+	t.Helper()
+	got, err := store.GetLecturerAvailability(context.Background(), d, "D01", "proposal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func sameBlocks(t *testing.T, got []availability.Blok, want ...availability.Blok) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	for i := range got {
+		if !got[i].Mulai.Equal(want[i].Mulai) || !got[i].Selesai.Equal(want[i].Selesai) {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+	}
+}
+
+func TestReplaceLecturerAvailability(t *testing.T) {
+	d := testdb.Open(t, "store_ketersediaan")
+	seedAccount(t, d)
+
+	if id := replaceLecturer(t, d, blok("13:00", "14:00"), blok("08:00", "12:00")); id != 0 {
+		t.Fatalf("usedBy = %d", id)
+	}
+	sameBlocks(t, lecturerBlocks(t, d), blok("08:00", "12:00"), blok("13:00", "14:00"))
+
+	if id := replaceLecturer(t, d); id != 0 {
+		t.Fatalf("usedBy = %d", id)
+	}
+	if got := lecturerBlocks(t, d); got == nil || len(got) != 0 {
+		t.Fatalf("after clearing: %v", got)
+	}
+}
+
+func TestReplaceLecturerAvailabilityInUse(t *testing.T) {
+	d := testdb.Open(t, "store_ketersediaan_dipakai")
+	seedAccount(t, d)
+	replaceLecturer(t, d, blok("08:00", "12:00"))
+
+	if _, err := d.Exec(`INSERT INTO kelompok (kode_kelompok, nama, pembimbing) VALUES ('CP-2026-1-01', 'Satu', 'D01')`); err != nil {
+		t.Fatal(err)
+	}
+	id := addSchedule(t, d, "CP-2026-1-01", "proposal", "IF-101", "[2026-12-14 09:00+07, 2026-12-14 09:30+07)", "D01")
+
+	if got := replaceLecturer(t, d, blok("10:00", "12:00")); got != id {
+		t.Fatalf("usedBy = %d, want %d", got, id)
+	}
+	sameBlocks(t, lecturerBlocks(t, d), blok("08:00", "12:00"))
+
+	if got := replaceLecturer(t, d, blok("09:00", "09:30")); got != 0 {
+		t.Fatalf("exactly covering block: usedBy = %d", got)
+	}
+
+	if _, err := d.Exec(`UPDATE jadwal SET status = 'dibatalkan'`); err != nil {
+		t.Fatal(err)
+	}
+	if got := replaceLecturer(t, d); got != 0 {
+		t.Fatalf("cancelled jadwal must not block: usedBy = %d", got)
+	}
+}
