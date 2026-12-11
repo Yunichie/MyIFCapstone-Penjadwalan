@@ -47,7 +47,9 @@ func New(db *sql.DB, cfg config.Config, now clock.Source) *Server {
 	s.handle("POST /api/v1/impor/akun", s.requireAuth(s.importAkun, "koordinator"))
 	s.handle("POST /api/v1/impor/kelompok", s.requireAuth(s.importKelompok, "koordinator"))
 	s.handle("GET /api/v1/kelompok", s.requireAuth(s.listKelompok, "koordinator"))
-	s.handle("POST /api/v1/jadwal", http.HandlerFunc(s.jadwalkan))
+	s.handle("POST /api/v1/jadwal", s.requireAuth(s.jadwalkan, "koordinator"))
+	s.handle("PATCH /api/v1/jadwal/{id}", s.requireAuth(s.pindahkan, "koordinator"))
+	s.handle("POST /api/v1/jadwal/{id}/batal", s.requireAuth(s.batalkan, "koordinator"))
 	return s
 }
 
