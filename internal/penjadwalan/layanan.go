@@ -26,6 +26,12 @@ type JadwalBaru struct {
 	Panel        []string  `json:"panel"`
 }
 
+type JadwalUbah struct {
+	KodeRuang *string    `json:"kode_ruang"`
+	Mulai     *time.Time `json:"mulai"`
+	Panel     []string   `json:"panel"`
+}
+
 type Jadwal struct {
 	ID           int64     `json:"id"`
 	KodeKelompok string    `json:"kode_kelompok"`
@@ -44,14 +50,7 @@ func (l Layanan) Jadwalkan(ctx context.Context, b JadwalBaru) (Jadwal, error) {
 	if err := validasi(b); err != nil {
 		return Jadwal{}, err
 	}
-	j := Jadwal{
-		KodeKelompok: b.KodeKelompok,
-		Jenis:        b.Jenis,
-		KodeRuang:    b.KodeRuang,
-		Mulai:        b.Mulai.In(clock.WIB),
-		Panel:        slices.Sorted(slices.Values(b.Panel)),
-		Status:       "terjadwal",
-	}
+	j := b.jadwal()
 	err := store.InTx(ctx, l.DB, func(tx *sql.Tx) error {
 		if err := l.periksa(ctx, tx, &j); err != nil {
 			return err
@@ -135,6 +134,17 @@ func simpanPanel(ctx context.Context, tx *sql.Tx, j Jadwal) error {
 		}
 	}
 	return nil
+}
+
+func (b JadwalBaru) jadwal() Jadwal {
+	return Jadwal{
+		KodeKelompok: b.KodeKelompok,
+		Jenis:        b.Jenis,
+		KodeRuang:    b.KodeRuang,
+		Mulai:        b.Mulai.In(clock.WIB),
+		Panel:        slices.Sorted(slices.Values(b.Panel)),
+		Status:       "terjadwal",
+	}
 }
 
 func validasi(b JadwalBaru) error {
@@ -245,4 +255,48 @@ func jadwalDari(b store.BarisJadwal) Jadwal {
 		DibuatPada:   b.DibuatPada.In(clock.WIB),
 		DiubahPada:   b.DiubahPada.In(clock.WIB),
 	}
+}
+
+func (l Layanan) Pindahkan(ctx context.Context, id int64, u JadwalUbah) (Jadwal, error) {
+	if u.KodeRuang == nil && u.Mulai == nil && u.Panel == nil {
+		return Jadwal{}, apperr.Validation(map[string]string{"jadwal": "kirim minimal satu dari kode_ruang, mulai, panel"})
+	}
+	var j Jadwal
+	err := store.InTx(ctx, l.DB, func(tx *sql.Tx) error {
+		lama, err := kunciJadwal(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		b := JadwalBaru{KodeKelompok: lama.KodeKelompok, Jenis: lama.Jenis, KodeRuang: lama.KodeRuang, Mulai: lama.Mulai, Panel: lama.Panel}
+		if u.KodeRuang != nil {
+			b.KodeRuang = *u.KodeRuang
+		}
+		if u.Mulai != nil {
+			b.Mulai = *u.Mulai
+		}
+		if u.Panel != nil {
+			b.Panel = u.Panel
+		}
+		if err := validasi(b); err != nil {
+			return err
+		}
+		j = b.jadwal()
+		j.ID = id
+		j.DibuatPada = lama.DibuatPada.In(clock.WIB)
+		if err := l.periksa(ctx, tx, &j); err != nil {
+			return err
+		}
+		if err := store.HapusPanel(ctx, tx, id); err != nil {
+			return err
+		}
+		if j.DiubahPada, err = store.UbahJadwal(ctx, tx, id, j.KodeRuang, j.Mulai, j.Selesai); err != nil {
+			return konflik(err, j)
+		}
+		j.DiubahPada = j.DiubahPada.In(clock.WIB)
+		return simpanPanel(ctx, tx, j)
+	})
+	if err != nil {
+		return Jadwal{}, err
+	}
+	return j, nil
 }

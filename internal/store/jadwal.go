@@ -136,3 +136,16 @@ func BatalkanJadwal(ctx context.Context, q Querier, id int64) (time.Time, error)
 		Scan(&diubah)
 	return diubah, err
 }
+
+func HapusPanel(ctx context.Context, q Querier, id int64) error {
+	_, err := q.ExecContext(ctx, `DELETE FROM panel_jadwal WHERE jadwal_id = $1`, id)
+	return err
+}
+
+func UbahJadwal(ctx context.Context, q Querier, id int64, ruang string, mulai, selesai time.Time) (time.Time, error) {
+	var diubah time.Time
+	err := q.QueryRowContext(ctx,
+		`UPDATE jadwal SET kode_ruang = $2, rentang = tstzrange($3, $4), diubah_pada = now() WHERE id = $1 RETURNING diubah_pada`,
+		id, ruang, mulai, selesai).Scan(&diubah)
+	return diubah, err
+}
