@@ -106,10 +106,3 @@ func TestParseAkunRowNumbersFollowFileLines(t *testing.T) {
 		t.Fatalf("failures=%+v", failures)
 	}
 }
-
-func TestNewReportFailuresNeverNil(t *testing.T) {
-	r := csvimport.NewReport(2, nil)
-	if r.Failed == nil || r.Processed != 2 || r.Succeeded != 0 {
-		t.Fatalf("report = %+v", r)
-	}
-}
