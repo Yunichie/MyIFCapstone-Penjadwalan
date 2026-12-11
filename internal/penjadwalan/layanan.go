@@ -52,7 +52,7 @@ func (l Layanan) Jadwalkan(ctx context.Context, b JadwalBaru) (Jadwal, error) {
 	}
 	j := b.jadwal()
 	err := store.InTx(ctx, l.DB, func(tx *sql.Tx) error {
-		if err := l.periksa(ctx, tx, &j); err != nil {
+		if err := l.periksa(ctx, tx, &j, nil); err != nil {
 			return err
 		}
 		var err error
@@ -70,7 +70,7 @@ func (l Layanan) Jadwalkan(ctx context.Context, b JadwalBaru) (Jadwal, error) {
 	return j, nil
 }
 
-func (l Layanan) periksa(ctx context.Context, tx *sql.Tx, j *Jadwal) error {
+func (l Layanan) periksa(ctx context.Context, tx *sql.Tx, j *Jadwal, lama []string) error {
 	ruang, err := store.KunciRuang(ctx, tx, j.KodeRuang)
 	if err != nil {
 		return temukan(err, "Ruang "+j.KodeRuang+" tidak ditemukan")
@@ -83,7 +83,7 @@ func (l Layanan) periksa(ctx context.Context, tx *sql.Tx, j *Jadwal) error {
 	if err != nil {
 		return temukan(err, "Kelompok "+j.KodeKelompok+" tidak ditemukan")
 	}
-	dosen, err := store.KunciDosen(ctx, tx, j.Panel)
+	dosen, err := store.KunciDosen(ctx, tx, append(slices.Clone(j.Panel), lama...))
 	if err != nil {
 		return err
 	}
@@ -187,7 +187,7 @@ func (l Layanan) periksaAturan(j Jadwal, jenis store.JenisSidang, kel store.Kelo
 		d["panel"] = fmt.Sprintf("harus berisi %d sampai %d dosen", jenis.PanelMin, jenis.PanelMaks)
 	case !slices.Contains(j.Panel, kel.Pembimbing):
 		d["panel"] = "wajib memuat pembimbing " + kel.Pembimbing
-	case len(dosen) != len(j.Panel):
+	case slices.ContainsFunc(j.Panel, func(d string) bool { return !slices.Contains(dosen, d) }):
 		d["panel"] = "hanya boleh berisi akun dosen"
 	}
 	if len(d) > 0 {
@@ -283,7 +283,7 @@ func (l Layanan) Pindahkan(ctx context.Context, id int64, u JadwalUbah) (Jadwal,
 		j = b.jadwal()
 		j.ID = id
 		j.DibuatPada = lama.DibuatPada.In(clock.WIB)
-		if err := l.periksa(ctx, tx, &j); err != nil {
+		if err := l.periksa(ctx, tx, &j, lama.Panel); err != nil {
 			return err
 		}
 		if err := store.HapusPanel(ctx, tx, id); err != nil {

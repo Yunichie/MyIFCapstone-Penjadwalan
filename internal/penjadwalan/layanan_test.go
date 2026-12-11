@@ -346,3 +346,43 @@ func TestPindahkanKonkuren(t *testing.T) {
 		}
 	}
 }
+
+func TestPindahkanTukarKonkuren(t *testing.T) {
+	l, d := setup(t)
+	_, err := d.Exec(`
+		INSERT INTO akun (identitas, peran, nama, email, hash_sandi) VALUES ('D05', 'dosen', 'Dosen Lima', 'd05@contoh.test', 'x');
+		INSERT INTO ketersediaan_dosen (kode_dosen, jenis, rentang) VALUES ('D05', 'proposal', '[2026-12-14 07:00+07, 2026-12-14 20:00+07)');
+		INSERT INTO kelompok VALUES ('CP-2026-1-52', 'Kelompok 52', 'D04');`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for round := range 20 {
+		if _, err := d.Exec(`DELETE FROM jadwal`); err != nil {
+			t.Fatal(err)
+		}
+		a := jadwalkan(t, l, baru("CP-2026-1-01", "IF-101", "09:00", "D01", "D02"))
+		b := jadwalkan(t, l, baru("CP-2026-1-52", "IF-102", "10:00", "D04", "D05"))
+		pindah := map[int64]penjadwalan.JadwalUbah{
+			a.ID: {Mulai: ptr(jam("2026-12-14", "10:00")), Panel: []string{"D01", "D05"}},
+			b.ID: {Mulai: ptr(jam("2026-12-14", "09:00")), Panel: []string{"D04", "D02"}},
+		}
+		errs := make(chan error, len(pindah))
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for id, u := range pindah {
+			wg.Go(func() {
+				<-start
+				_, err := l.Pindahkan(context.Background(), id, u)
+				errs <- err
+			})
+		}
+		close(start)
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			if err != nil && kode(err) != "BENTROK_PENGUJI" {
+				t.Fatalf("round %d: %v", round, err)
+			}
+		}
+	}
+}
