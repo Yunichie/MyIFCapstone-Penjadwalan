@@ -202,3 +202,47 @@ func temukan(err error, pesan string) error {
 	}
 	return err
 }
+
+func (l Layanan) Batalkan(ctx context.Context, id int64) (Jadwal, error) {
+	var j Jadwal
+	err := store.InTx(ctx, l.DB, func(tx *sql.Tx) error {
+		b, err := kunciJadwal(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if b.DiubahPada, err = store.BatalkanJadwal(ctx, tx, id); err != nil {
+			return err
+		}
+		b.Status = "dibatalkan"
+		j = jadwalDari(b)
+		return nil
+	})
+	return j, err
+}
+
+func kunciJadwal(ctx context.Context, tx *sql.Tx, id int64) (store.BarisJadwal, error) {
+	b, err := store.KunciJadwal(ctx, tx, id)
+	if err != nil {
+		return b, temukan(err, fmt.Sprintf("Jadwal %d tidak ditemukan", id))
+	}
+	if b.Status == "dibatalkan" {
+		return b, apperr.Conflict("JADWAL_DIBATALKAN", "Jadwal sudah dibatalkan dan tidak dapat diubah")
+	}
+	return b, nil
+}
+
+func jadwalDari(b store.BarisJadwal) Jadwal {
+	return Jadwal{
+		ID:           b.ID,
+		KodeKelompok: b.KodeKelompok,
+		NamaKelompok: b.NamaKelompok,
+		Jenis:        b.Jenis,
+		KodeRuang:    b.KodeRuang,
+		Mulai:        b.Mulai.In(clock.WIB),
+		Selesai:      b.Selesai.In(clock.WIB),
+		Panel:        b.Panel,
+		Status:       b.Status,
+		DibuatPada:   b.DibuatPada.In(clock.WIB),
+		DiubahPada:   b.DiubahPada.In(clock.WIB),
+	}
+}

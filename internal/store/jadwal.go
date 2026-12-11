@@ -113,3 +113,26 @@ func InsertPanel(ctx context.Context, q Querier, jadwalID int64, kodeDosen strin
 		 SELECT id, $2, rentang, status FROM jadwal WHERE id = $1`, jadwalID, kodeDosen)
 	return err
 }
+
+func KunciJadwal(ctx context.Context, q Querier, id int64) (BarisJadwal, error) {
+	rows, err := q.QueryContext(ctx, kolomJadwal+` WHERE j.id = $1 FOR UPDATE OF j`, id)
+	if err != nil {
+		return BarisJadwal{}, err
+	}
+	hasil, err := pindaiJadwal(rows)
+	if err != nil {
+		return BarisJadwal{}, err
+	}
+	if len(hasil) == 0 {
+		return BarisJadwal{}, sql.ErrNoRows
+	}
+	return hasil[0], nil
+}
+
+func BatalkanJadwal(ctx context.Context, q Querier, id int64) (time.Time, error) {
+	var diubah time.Time
+	err := q.QueryRowContext(ctx,
+		`UPDATE jadwal SET status = 'dibatalkan', diubah_pada = now() WHERE id = $1 RETURNING diubah_pada`, id).
+		Scan(&diubah)
+	return diubah, err
+}

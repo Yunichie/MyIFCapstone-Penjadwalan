@@ -188,3 +188,26 @@ func TestJadwalkanKonkuren(t *testing.T) {
 		}
 	}
 }
+
+func TestBatalkan(t *testing.T) {
+	l, _ := setup(t)
+	ctx := context.Background()
+	j, err := l.Jadwalkan(ctx, baru("CP-2026-1-01", "IF-101", "09:00", "D01", "D02"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := l.Batalkan(ctx, j.ID)
+	if err != nil || b.Status != "dibatalkan" || fmt.Sprint(b.Panel) != "[D01 D02]" || !b.Mulai.Equal(j.Mulai) ||
+		b.NamaKelompok != "Kelompok 1" {
+		t.Fatalf("got %+v, %v", b, err)
+	}
+	if _, err := l.Batalkan(ctx, j.ID); kode(err) != "JADWAL_DIBATALKAN" {
+		t.Fatalf("second cancel: %v", err)
+	}
+	if _, err := l.Batalkan(ctx, 999999); kode(err) != "TIDAK_DITEMUKAN" {
+		t.Fatalf("missing: %v", err)
+	}
+	if _, err := l.Jadwalkan(ctx, baru("CP-2026-1-01", "IF-101", "09:00", "D01", "D02")); err != nil {
+		t.Fatalf("reschedule after cancel: %v", err)
+	}
+}
