@@ -17,8 +17,8 @@ import (
 func setupKonkuren(t *testing.T) (penjadwalan.Layanan, *sql.DB) {
 	t.Helper()
 	l, d := setup(t)
-	d.SetMaxOpenConns(50)
-	d.SetMaxIdleConns(50)
+	d.SetMaxOpenConns(20)
+	d.SetMaxIdleConns(20)
 	return l, d
 }
 
