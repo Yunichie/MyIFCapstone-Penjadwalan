@@ -50,6 +50,8 @@ func New(db *sql.DB, cfg config.Config, now clock.Source) *Server {
 	s.handle("GET /api/v1/ruang", s.requireAuth(s.listRooms, "koordinator"))
 	s.handle("POST /api/v1/ruang", s.requireAuth(s.createRoom, "koordinator"))
 	s.handle("PATCH /api/v1/ruang/{kode}", s.requireAuth(s.patchRoom, "koordinator"))
+	s.handle("GET /api/v1/jenis-sidang", s.requireAuth(s.listJenisSidang, "mahasiswa", "dosen", "koordinator"))
+	s.handle("PUT /api/v1/jenis-sidang/{jenis}", s.requireAuth(s.putJenisSidang, "koordinator"))
 	s.handle("POST /api/v1/jadwal", s.requireAuth(s.createSchedule, "koordinator"))
 	s.handle("GET /api/v1/jadwal/slot-kosong", s.requireAuth(s.freeSlots, "koordinator"))
 	s.handle("PATCH /api/v1/jadwal/{id}", s.requireAuth(s.moveSchedule, "koordinator"))
