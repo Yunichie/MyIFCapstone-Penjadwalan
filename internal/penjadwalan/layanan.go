@@ -46,23 +46,23 @@ type Jadwal struct {
 	DiubahPada   time.Time `json:"diubah_pada"`
 }
 
-func (l Layanan) Jadwalkan(ctx context.Context, b JadwalBaru) (Jadwal, error) {
-	if err := validasi(b); err != nil {
+func (l Layanan) Schedule(ctx context.Context, b JadwalBaru) (Jadwal, error) {
+	if err := validate(b); err != nil {
 		return Jadwal{}, err
 	}
-	j := b.jadwal()
+	j := b.toSchedule()
 	err := store.InTx(ctx, l.DB, func(tx *sql.Tx) error {
-		if err := l.periksa(ctx, tx, &j, nil); err != nil {
+		if err := l.check(ctx, tx, &j, nil); err != nil {
 			return err
 		}
 		var err error
-		j.ID, j.DibuatPada, err = store.InsertJadwal(ctx, tx, j.KodeKelompok, j.Jenis, j.KodeRuang, j.Mulai, j.Selesai)
+		j.ID, j.DibuatPada, err = store.InsertSchedule(ctx, tx, j.KodeKelompok, j.Jenis, j.KodeRuang, j.Mulai, j.Selesai)
 		if err != nil {
-			return konflik(err, j)
+			return mapConflict(err, j)
 		}
 		j.DibuatPada = j.DibuatPada.In(clock.WIB)
 		j.DiubahPada = j.DibuatPada
-		return simpanPanel(ctx, tx, j)
+		return savePanel(ctx, tx, j)
 	})
 	if err != nil {
 		return Jadwal{}, err
@@ -70,41 +70,41 @@ func (l Layanan) Jadwalkan(ctx context.Context, b JadwalBaru) (Jadwal, error) {
 	return j, nil
 }
 
-func (l Layanan) periksa(ctx context.Context, tx *sql.Tx, j *Jadwal, lama []string) error {
-	ruang, err := store.KunciRuang(ctx, tx, j.KodeRuang)
+func (l Layanan) check(ctx context.Context, tx *sql.Tx, j *Jadwal, lama []string) error {
+	ruang, err := store.LockRoom(ctx, tx, j.KodeRuang)
 	if err != nil {
-		return temukan(err, "Ruang "+j.KodeRuang+" tidak ditemukan")
+		return notFound(err, "Ruang "+j.KodeRuang+" tidak ditemukan")
 	}
-	jenis, err := store.JenisSidangByKode(ctx, tx, j.Jenis)
+	jenis, err := store.DefenseTypeByCode(ctx, tx, j.Jenis)
 	if err != nil {
-		return temukan(err, "Jenis sidang "+j.Jenis+" tidak ditemukan")
+		return notFound(err, "Jenis sidang "+j.Jenis+" tidak ditemukan")
 	}
-	kel, err := store.KelompokByKode(ctx, tx, j.KodeKelompok)
+	kel, err := store.GroupByCode(ctx, tx, j.KodeKelompok)
 	if err != nil {
-		return temukan(err, "Kelompok "+j.KodeKelompok+" tidak ditemukan")
+		return notFound(err, "Kelompok "+j.KodeKelompok+" tidak ditemukan")
 	}
-	dosen, err := store.KunciDosen(ctx, tx, append(slices.Clone(j.Panel), lama...))
+	dosen, err := store.LockLecturers(ctx, tx, append(slices.Clone(j.Panel), lama...))
 	if err != nil {
 		return err
 	}
 	j.NamaKelompok = kel.Nama
 	j.Selesai = j.Mulai.Add(time.Duration(jenis.DurasiMenit) * time.Minute)
 
-	if err := l.periksaAturan(*j, jenis, kel, dosen); err != nil {
+	if err := l.checkRules(*j, jenis, kel, dosen); err != nil {
 		return err
 	}
 	if orang := kel.JumlahAnggota + len(j.Panel); ruang.Kapasitas.Valid && ruang.Kapasitas.Int64 < int64(orang) {
 		return apperr.Conflict("KAPASITAS_RUANG_KURANG",
 			fmt.Sprintf("Kapasitas %s (%d) kurang dari %d orang", j.KodeRuang, ruang.Kapasitas.Int64, orang))
 	}
-	ok, err := store.RuangTersedia(ctx, tx, j.KodeRuang, j.Mulai, j.Selesai)
+	ok, err := store.RoomAvailable(ctx, tx, j.KodeRuang, j.Mulai, j.Selesai)
 	if err != nil {
 		return err
 	}
 	if !ok || !ruang.Aktif {
 		return apperr.Conflict("RUANG_TIDAK_TERSEDIA", "Ruang "+j.KodeRuang+" tidak tersedia pada waktu itu")
 	}
-	ok, err = store.KelompokTersedia(ctx, tx, j.KodeKelompok, j.Jenis, j.Mulai, j.Selesai)
+	ok, err = store.GroupAvailable(ctx, tx, j.KodeKelompok, j.Jenis, j.Mulai, j.Selesai)
 	if err != nil {
 		return err
 	}
@@ -112,7 +112,7 @@ func (l Layanan) periksa(ctx context.Context, tx *sql.Tx, j *Jadwal, lama []stri
 		return apperr.Conflict("KELOMPOK_TIDAK_TERSEDIA", "Kelompok "+j.KodeKelompok+" tidak menandai waktu itu sebagai tersedia")
 	}
 	for _, d := range j.Panel {
-		ok, err := store.DosenTersedia(ctx, tx, d, j.Jenis, j.Mulai, j.Selesai)
+		ok, err := store.LecturerAvailable(ctx, tx, d, j.Jenis, j.Mulai, j.Selesai)
 		if err != nil {
 			return err
 		}
@@ -124,7 +124,7 @@ func (l Layanan) periksa(ctx context.Context, tx *sql.Tx, j *Jadwal, lama []stri
 	return nil
 }
 
-func simpanPanel(ctx context.Context, tx *sql.Tx, j Jadwal) error {
+func savePanel(ctx context.Context, tx *sql.Tx, j Jadwal) error {
 	for _, d := range j.Panel {
 		if err := store.InsertPanel(ctx, tx, j.ID, d); err != nil {
 			if store.Constraint(err) == "panel_bentrok_penguji" {
@@ -136,7 +136,7 @@ func simpanPanel(ctx context.Context, tx *sql.Tx, j Jadwal) error {
 	return nil
 }
 
-func (b JadwalBaru) jadwal() Jadwal {
+func (b JadwalBaru) toSchedule() Jadwal {
 	return Jadwal{
 		KodeKelompok: b.KodeKelompok,
 		Jenis:        b.Jenis,
@@ -147,7 +147,7 @@ func (b JadwalBaru) jadwal() Jadwal {
 	}
 }
 
-func validasi(b JadwalBaru) error {
+func validate(b JadwalBaru) error {
 	d := map[string]string{}
 	if b.KodeKelompok == "" {
 		d["kode_kelompok"] = "wajib diisi"
@@ -174,7 +174,7 @@ func validasi(b JadwalBaru) error {
 	return nil
 }
 
-func (l Layanan) periksaAturan(j Jadwal, jenis store.JenisSidang, kel store.Kelompok, dosen []string) error {
+func (l Layanan) checkRules(j Jadwal, jenis store.JenisSidang, kel store.Kelompok, dosen []string) error {
 	d := map[string]string{}
 	hari := time.Date(j.Mulai.Year(), j.Mulai.Month(), j.Mulai.Day(), 0, 0, 0, 0, time.UTC)
 	if hari.Before(jenis.JendelaMulai) || hari.After(jenis.JendelaSelesai) {
@@ -196,7 +196,7 @@ func (l Layanan) periksaAturan(j Jadwal, jenis store.JenisSidang, kel store.Kelo
 	return nil
 }
 
-func konflik(err error, j Jadwal) error {
+func mapConflict(err error, j Jadwal) error {
 	switch store.Constraint(err) {
 	case "jadwal_bentrok_ruang":
 		return apperr.Conflict("BENTROK_RUANG", "Ruang "+j.KodeRuang+" sudah dipakai pada waktu itu")
@@ -206,34 +206,34 @@ func konflik(err error, j Jadwal) error {
 	return err
 }
 
-func temukan(err error, pesan string) error {
+func notFound(err error, pesan string) error {
 	if errors.Is(err, sql.ErrNoRows) {
 		return apperr.NotFound(pesan)
 	}
 	return err
 }
 
-func (l Layanan) Batalkan(ctx context.Context, id int64) (Jadwal, error) {
+func (l Layanan) Cancel(ctx context.Context, id int64) (Jadwal, error) {
 	var j Jadwal
 	err := store.InTx(ctx, l.DB, func(tx *sql.Tx) error {
-		b, err := kunciJadwal(ctx, tx, id)
+		b, err := lockSchedule(ctx, tx, id)
 		if err != nil {
 			return err
 		}
-		if b.DiubahPada, err = store.BatalkanJadwal(ctx, tx, id); err != nil {
+		if b.DiubahPada, err = store.CancelSchedule(ctx, tx, id); err != nil {
 			return err
 		}
 		b.Status = "dibatalkan"
-		j = jadwalDari(b)
+		j = fromRow(b)
 		return nil
 	})
 	return j, err
 }
 
-func kunciJadwal(ctx context.Context, tx *sql.Tx, id int64) (store.BarisJadwal, error) {
-	b, err := store.KunciJadwal(ctx, tx, id)
+func lockSchedule(ctx context.Context, tx *sql.Tx, id int64) (store.BarisJadwal, error) {
+	b, err := store.LockSchedule(ctx, tx, id)
 	if err != nil {
-		return b, temukan(err, fmt.Sprintf("Jadwal %d tidak ditemukan", id))
+		return b, notFound(err, fmt.Sprintf("Jadwal %d tidak ditemukan", id))
 	}
 	if b.Status == "dibatalkan" {
 		return b, apperr.Conflict("JADWAL_DIBATALKAN", "Jadwal sudah dibatalkan dan tidak dapat diubah")
@@ -241,7 +241,7 @@ func kunciJadwal(ctx context.Context, tx *sql.Tx, id int64) (store.BarisJadwal, 
 	return b, nil
 }
 
-func jadwalDari(b store.BarisJadwal) Jadwal {
+func fromRow(b store.BarisJadwal) Jadwal {
 	return Jadwal{
 		ID:           b.ID,
 		KodeKelompok: b.KodeKelompok,
@@ -257,13 +257,13 @@ func jadwalDari(b store.BarisJadwal) Jadwal {
 	}
 }
 
-func (l Layanan) Pindahkan(ctx context.Context, id int64, u JadwalUbah) (Jadwal, error) {
+func (l Layanan) Move(ctx context.Context, id int64, u JadwalUbah) (Jadwal, error) {
 	if u.KodeRuang == nil && u.Mulai == nil && u.Panel == nil {
 		return Jadwal{}, apperr.Validation(map[string]string{"jadwal": "kirim minimal satu dari kode_ruang, mulai, panel"})
 	}
 	var j Jadwal
 	err := store.InTx(ctx, l.DB, func(tx *sql.Tx) error {
-		lama, err := kunciJadwal(ctx, tx, id)
+		lama, err := lockSchedule(ctx, tx, id)
 		if err != nil {
 			return err
 		}
@@ -277,23 +277,23 @@ func (l Layanan) Pindahkan(ctx context.Context, id int64, u JadwalUbah) (Jadwal,
 		if u.Panel != nil {
 			b.Panel = u.Panel
 		}
-		if err := validasi(b); err != nil {
+		if err := validate(b); err != nil {
 			return err
 		}
-		j = b.jadwal()
+		j = b.toSchedule()
 		j.ID = id
 		j.DibuatPada = lama.DibuatPada.In(clock.WIB)
-		if err := l.periksa(ctx, tx, &j, lama.Panel); err != nil {
+		if err := l.check(ctx, tx, &j, lama.Panel); err != nil {
 			return err
 		}
-		if err := store.HapusPanel(ctx, tx, id); err != nil {
+		if err := store.DeletePanel(ctx, tx, id); err != nil {
 			return err
 		}
-		if j.DiubahPada, err = store.UbahJadwal(ctx, tx, id, j.KodeRuang, j.Mulai, j.Selesai); err != nil {
-			return konflik(err, j)
+		if j.DiubahPada, err = store.UpdateSchedule(ctx, tx, id, j.KodeRuang, j.Mulai, j.Selesai); err != nil {
+			return mapConflict(err, j)
 		}
 		j.DiubahPada = j.DiubahPada.In(clock.WIB)
-		return simpanPanel(ctx, tx, j)
+		return savePanel(ctx, tx, j)
 	})
 	if err != nil {
 		return Jadwal{}, err

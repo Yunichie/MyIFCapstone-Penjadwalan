@@ -15,8 +15,8 @@ import (
 
 const maxCSVBody = 5 << 20
 
-func (s *Server) importAkun(w http.ResponseWriter, r *http.Request) {
-	rows, failures, total, err := csvimport.ParseAkun(http.MaxBytesReader(w, r.Body, maxCSVBody))
+func (s *Server) importAccounts(w http.ResponseWriter, r *http.Request) {
+	rows, failures, total, err := csvimport.ParseAccounts(http.MaxBytesReader(w, r.Body, maxCSVBody))
 	if err != nil {
 		writeError(w, r, csvError(err))
 		return
@@ -28,7 +28,7 @@ func (s *Server) importAkun(w http.ResponseWriter, r *http.Request) {
 	}
 	report := csvimport.NewReport(total, failures)
 	for _, row := range rows {
-		ok, err := store.UpsertAkun(r.Context(), s.db, store.Akun{
+		ok, err := store.UpsertAccount(r.Context(), s.db, store.Akun{
 			Identitas: row.Identitas,
 			Peran:     row.Peran,
 			Nama:      row.Nama,
@@ -50,10 +50,10 @@ func (s *Server) importAkun(w http.ResponseWriter, r *http.Request) {
 
 var errRowRejected = errors.New("row rejected")
 
-// importKelompok saves each row in its own transaction, so one bad row
+// importGroups saves each row in its own transaction, so one bad row
 // leaves no partial kelompok behind and does not undo the others.
-func (s *Server) importKelompok(w http.ResponseWriter, r *http.Request) {
-	rows, failures, total, err := csvimport.ParseKelompok(http.MaxBytesReader(w, r.Body, maxCSVBody))
+func (s *Server) importGroups(w http.ResponseWriter, r *http.Request) {
+	rows, failures, total, err := csvimport.ParseGroups(http.MaxBytesReader(w, r.Body, maxCSVBody))
 	if err != nil {
 		writeError(w, r, csvError(err))
 		return
@@ -63,7 +63,7 @@ func (s *Server) importKelompok(w http.ResponseWriter, r *http.Request) {
 		var reason string
 		err := store.InTx(r.Context(), s.db, func(tx *sql.Tx) error {
 			var err error
-			reason, err = store.SaveKelompok(r.Context(), tx, store.KelompokRecord{
+			reason, err = store.SaveGroup(r.Context(), tx, store.KelompokRecord{
 				KodeKelompok: row.KodeKelompok,
 				Nama:         row.Nama,
 				Pembimbing:   row.Pembimbing,

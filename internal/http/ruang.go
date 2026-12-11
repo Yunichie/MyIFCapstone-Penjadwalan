@@ -34,7 +34,7 @@ type patchRuangRequest struct {
 	Aktif     optional[bool]   `json:"aktif"`
 }
 
-func (s *Server) listRuang(w http.ResponseWriter, r *http.Request) {
+func (s *Server) listRooms(w http.ResponseWriter, r *http.Request) {
 	var aktif *bool
 	switch v := r.URL.Query().Get("aktif"); v {
 	case "":
@@ -45,7 +45,7 @@ func (s *Server) listRuang(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, apperr.Validation(map[string]string{"aktif": "harus true atau false"}))
 		return
 	}
-	list, err := store.ListRuang(r.Context(), s.db, aktif)
+	list, err := store.ListRooms(r.Context(), s.db, aktif)
 	if err != nil {
 		writeError(w, r, err)
 		return
@@ -59,7 +59,7 @@ func (s *Server) listRuang(w http.ResponseWriter, r *http.Request) {
 	}{data})
 }
 
-func (s *Server) createRuang(w http.ResponseWriter, r *http.Request) {
+func (s *Server) createRoom(w http.ResponseWriter, r *http.Request) {
 	var req createRuangRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, r, err)
@@ -73,13 +73,13 @@ func (s *Server) createRuang(w http.ResponseWriter, r *http.Request) {
 	if !kodeRuang.MatchString(rg.Kode) {
 		detail["kode"] = "harus 1–20 huruf, angka, atau tanda -"
 	}
-	checkNamaRuang(rg.Nama, detail)
-	checkKapasitas(rg.Kapasitas, detail)
+	checkRoomName(rg.Nama, detail)
+	checkCapacity(rg.Kapasitas, detail)
 	if len(detail) > 0 {
 		writeError(w, r, apperr.Validation(detail))
 		return
 	}
-	err := store.CreateRuang(r.Context(), s.db, rg)
+	err := store.CreateRoom(r.Context(), s.db, rg)
 	if store.IsUniqueViolation(err) {
 		err = apperr.Conflict("RUANG_SUDAH_ADA", "Kode ruang "+rg.Kode+" sudah dipakai")
 	}
@@ -90,7 +90,7 @@ func (s *Server) createRuang(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, ruangBody(rg))
 }
 
-func (s *Server) patchRuang(w http.ResponseWriter, r *http.Request) {
+func (s *Server) patchRoom(w http.ResponseWriter, r *http.Request) {
 	var req patchRuangRequest
 	if err := decodeJSON(w, r, &req); err != nil {
 		writeError(w, r, err)
@@ -106,20 +106,20 @@ func (s *Server) patchRuang(w http.ResponseWriter, r *http.Request) {
 			detail["nama"] = "tidak boleh null"
 		} else {
 			nama := strings.TrimSpace(*req.Nama.Value)
-			checkNamaRuang(nama, detail)
+			checkRoomName(nama, detail)
 			p.Nama = &nama
 		}
 	}
 	if req.Aktif.Set && req.Aktif.Value == nil {
 		detail["aktif"] = "tidak boleh null"
 	}
-	checkKapasitas(p.Kapasitas, detail)
+	checkCapacity(p.Kapasitas, detail)
 	if len(detail) > 0 {
 		writeError(w, r, apperr.Validation(detail))
 		return
 	}
 	kode := r.PathValue("kode")
-	rg, err := store.UpdateRuang(r.Context(), s.db, kode, p)
+	rg, err := store.UpdateRoom(r.Context(), s.db, kode, p)
 	if errors.Is(err, sql.ErrNoRows) {
 		err = apperr.NotFound("Ruang " + kode + " tidak ditemukan")
 	}
@@ -130,7 +130,7 @@ func (s *Server) patchRuang(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, ruangBody(rg))
 }
 
-func checkNamaRuang(nama string, detail map[string]string) {
+func checkRoomName(nama string, detail map[string]string) {
 	switch n := utf8.RuneCountInString(nama); {
 	case n == 0:
 		detail["nama"] = "wajib diisi"
@@ -139,7 +139,7 @@ func checkNamaRuang(nama string, detail map[string]string) {
 	}
 }
 
-func checkKapasitas(kapasitas *int, detail map[string]string) {
+func checkCapacity(kapasitas *int, detail map[string]string) {
 	if kapasitas != nil && *kapasitas < 1 {
 		detail["kapasitas"] = "minimal 1 atau null"
 	}

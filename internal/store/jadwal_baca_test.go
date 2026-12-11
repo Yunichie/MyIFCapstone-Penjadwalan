@@ -27,7 +27,7 @@ INSERT INTO anggota_kelompok (kode_kelompok, nrp) VALUES
   ('CP-2026-1-01', '5025000001'),
   ('CP-2026-1-02', '5025000002');`
 
-func tambahJadwal(t *testing.T, d *sql.DB, kelompok, jenis, ruang, rentang string, panel ...string) int64 {
+func addSchedule(t *testing.T, d *sql.DB, kelompok, jenis, ruang, rentang string, panel ...string) int64 {
 	t.Helper()
 	var id int64
 	err := d.QueryRow(`INSERT INTO jadwal (kode_kelompok, jenis, kode_ruang, rentang) VALUES ($1, $2, $3, $4::tstzrange) RETURNING id`,
@@ -52,17 +52,17 @@ func ids(baris []store.BarisJadwal) string {
 	return fmt.Sprint(out)
 }
 
-func TestJadwalSaya(t *testing.T) {
+func TestMySchedules(t *testing.T) {
 	d := testdb.Open(t, "jadwal_saya")
 	ctx := context.Background()
 	if _, err := d.Exec(fixtureJadwalSaya); err != nil {
 		t.Fatal(err)
 	}
 
-	j1 := tambahJadwal(t, d, "CP-2026-1-01", "proposal", "IF-101", "[2026-12-14 10:00+07, 2026-12-14 10:30+07)", "D01", "D02")
-	j2 := tambahJadwal(t, d, "CP-2026-1-01", "akhir", "IF-101", "[2027-01-11 09:00+07, 2027-01-11 10:00+07)", "D01", "D03")
-	j3 := tambahJadwal(t, d, "CP-2026-1-02", "proposal", "IF-102", "[2026-12-14 09:00+07, 2026-12-14 09:30+07)", "D02", "D03")
-	j4 := tambahJadwal(t, d, "CP-2026-1-02", "akhir", "IF-102", "[2027-01-11 09:00+07, 2027-01-11 10:00+07)", "D02")
+	j1 := addSchedule(t, d, "CP-2026-1-01", "proposal", "IF-101", "[2026-12-14 10:00+07, 2026-12-14 10:30+07)", "D01", "D02")
+	j2 := addSchedule(t, d, "CP-2026-1-01", "akhir", "IF-101", "[2027-01-11 09:00+07, 2027-01-11 10:00+07)", "D01", "D03")
+	j3 := addSchedule(t, d, "CP-2026-1-02", "proposal", "IF-102", "[2026-12-14 09:00+07, 2026-12-14 09:30+07)", "D02", "D03")
+	j4 := addSchedule(t, d, "CP-2026-1-02", "akhir", "IF-102", "[2027-01-11 09:00+07, 2027-01-11 10:00+07)", "D02")
 	if _, err := d.Exec(`UPDATE jadwal SET status = 'dibatalkan' WHERE id = $1`, j4); err != nil {
 		t.Fatal(err)
 	}
@@ -81,7 +81,7 @@ func TestJadwalSaya(t *testing.T) {
 	}
 	for _, c := range dosen {
 		t.Run(c.nama, func(t *testing.T) {
-			got, err := store.JadwalDosen(ctx, d, c.kode, c.jenis)
+			got, err := store.LecturerSchedules(ctx, d, c.kode, c.jenis)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -102,7 +102,7 @@ func TestJadwalSaya(t *testing.T) {
 	}
 	for _, c := range mhs {
 		t.Run(c.nama, func(t *testing.T) {
-			got, err := store.JadwalMahasiswa(ctx, d, c.nrp, c.jenis)
+			got, err := store.StudentSchedules(ctx, d, c.nrp, c.jenis)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -113,14 +113,14 @@ func TestJadwalSaya(t *testing.T) {
 	}
 }
 
-func TestJadwalSayaIsiBaris(t *testing.T) {
+func TestMySchedulesRowContent(t *testing.T) {
 	d := testdb.Open(t, "jadwal_saya_isi")
 	if _, err := d.Exec(fixtureJadwalSaya); err != nil {
 		t.Fatal(err)
 	}
-	id := tambahJadwal(t, d, "CP-2026-1-01", "proposal", "IF-101", "[2026-12-14 10:00+07, 2026-12-14 10:30+07)", "D02", "D01")
+	id := addSchedule(t, d, "CP-2026-1-01", "proposal", "IF-101", "[2026-12-14 10:00+07, 2026-12-14 10:30+07)", "D02", "D01")
 
-	got, err := store.JadwalDosen(context.Background(), d, "D01", "")
+	got, err := store.LecturerSchedules(context.Background(), d, "D01", "")
 	if err != nil || len(got) != 1 {
 		t.Fatalf("got %v, %v", got, err)
 	}

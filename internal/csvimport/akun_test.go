@@ -13,14 +13,14 @@ const header = "identitas,nama,email,peran\n"
 
 func parse(t *testing.T, body string) ([]csvimport.AkunRow, []csvimport.Failure, int) {
 	t.Helper()
-	rows, failures, total, err := csvimport.ParseAkun(strings.NewReader(body))
+	rows, failures, total, err := csvimport.ParseAccounts(strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("ParseAkun: %v", err)
 	}
 	return rows, failures, total
 }
 
-func TestParseAkunValid(t *testing.T) {
+func TestParseAccountsValid(t *testing.T) {
 	rows, failures, total := parse(t, header+
 		"5025231001,Mahasiswa Satu,m1@contoh.test,mahasiswa\n"+
 		" D01 , Dosen Satu , d1@contoh.test , dosen \n"+
@@ -37,23 +37,23 @@ func TestParseAkunValid(t *testing.T) {
 	}
 }
 
-func TestParseAkunWrongHeader(t *testing.T) {
+func TestParseAccountsWrongHeader(t *testing.T) {
 	for _, body := range []string{"", "nrp,nama,email,peran\n", "identitas,nama,email\n"} {
-		_, _, _, err := csvimport.ParseAkun(strings.NewReader(body))
+		_, _, _, err := csvimport.ParseAccounts(strings.NewReader(body))
 		if e, ok := apperr.As(err); !ok || e.Code != "PERMINTAAN_RUSAK" {
 			t.Errorf("body %q: err = %v, want PERMINTAAN_RUSAK", body, err)
 		}
 	}
 }
 
-func TestParseAkunBOM(t *testing.T) {
+func TestParseAccountsBOM(t *testing.T) {
 	rows, failures, _ := parse(t, "\xef\xbb\xbf"+header+"D01,Dosen Satu,d1@contoh.test,dosen\n")
 	if len(rows) != 1 || len(failures) != 0 {
 		t.Fatalf("rows=%+v failures=%+v", rows, failures)
 	}
 }
 
-func TestParseAkunRowFailures(t *testing.T) {
+func TestParseAccountsRowFailures(t *testing.T) {
 	cases := []struct {
 		name, line, reason string
 	}{
@@ -79,7 +79,7 @@ func TestParseAkunRowFailures(t *testing.T) {
 	}
 }
 
-func TestParseAkunDuplicateIdentitas(t *testing.T) {
+func TestParseAccountsDuplicateIdentity(t *testing.T) {
 	rows, failures, total := parse(t, header+
 		"D01,Dosen Satu,d1@contoh.test,dosen\n"+
 		"D01,Dosen Kembar,d2@contoh.test,dosen\n")
@@ -92,7 +92,7 @@ func TestParseAkunDuplicateIdentitas(t *testing.T) {
 	}
 }
 
-func TestParseAkunRowNumbersFollowFileLines(t *testing.T) {
+func TestParseAccountsRowNumbersFollowFileLines(t *testing.T) {
 	rows, failures, total := parse(t, header+
 		"D01,Dosen Satu,d1@contoh.test,dosen\n"+
 		"\n"+

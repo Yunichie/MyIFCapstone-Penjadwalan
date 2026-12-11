@@ -101,7 +101,7 @@ func errorMessage(t *testing.T, w *httptest.ResponseRecorder) string {
 
 const testPassword = "sandi-uji-123"
 
-func createAkun(t *testing.T, d *sql.DB, identitas, peran string, mustChange bool) {
+func createAccount(t *testing.T, d *sql.DB, identitas, peran string, mustChange bool) {
 	t.Helper()
 	h, err := auth.HashPassword(testPassword)
 	if err != nil {
@@ -116,7 +116,7 @@ func createAkun(t *testing.T, d *sql.DB, identitas, peran string, mustChange boo
 
 func tokenFor(t *testing.T, s *Server, identitas, peran string) string {
 	t.Helper()
-	createAkun(t, s.db, identitas, peran, false)
+	createAccount(t, s.db, identitas, peran, false)
 	tok, _, err := s.auth.Issuer.Issue(auth.User{Identitas: identitas, Peran: peran})
 	if err != nil {
 		t.Fatal(err)

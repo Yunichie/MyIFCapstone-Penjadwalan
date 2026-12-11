@@ -37,7 +37,7 @@ func decodeReport(t *testing.T, w *httptest.ResponseRecorder) csvimport.Report {
 	return r
 }
 
-func TestImportAkunReport(t *testing.T) {
+func TestImportAccountsReport(t *testing.T) {
 	s, d := newTestServer(t)
 	tok := tokenFor(t, s, "KOOR1", "koordinator")
 
@@ -60,7 +60,7 @@ func TestImportAkunReport(t *testing.T) {
 	}
 }
 
-func TestImportAkunAllValidHasEmptyFailures(t *testing.T) {
+func TestImportAccountsAllValidHasEmptyFailures(t *testing.T) {
 	s, _ := newTestServer(t)
 	tok := tokenFor(t, s, "KOOR1", "koordinator")
 
@@ -70,7 +70,7 @@ func TestImportAkunAllValidHasEmptyFailures(t *testing.T) {
 	}
 }
 
-func TestImportAkunAgainUpdatesWithoutDuplicates(t *testing.T) {
+func TestImportAccountsAgainUpdatesWithoutDuplicates(t *testing.T) {
 	s, d := newTestServer(t)
 	tok := tokenFor(t, s, "KOOR1", "koordinator")
 	body := akunHeader + "D01,Dosen Satu,d1@contoh.test,dosen\n"
@@ -89,10 +89,10 @@ func TestImportAkunAgainUpdatesWithoutDuplicates(t *testing.T) {
 	}
 }
 
-func TestImportAkunKeepsChangedPassword(t *testing.T) {
+func TestImportAccountsKeepsChangedPassword(t *testing.T) {
 	s, d := newTestServer(t)
 	tok := tokenFor(t, s, "KOOR1", "koordinator")
-	createAkun(t, d, "D01", "dosen", false)
+	createAccount(t, d, "D01", "dosen", false)
 
 	decodeReport(t, postCSV(t, s, "/api/v1/impor/akun", tok, akunHeader+"D01,Dosen Satu,d1@contoh.test,dosen\n"))
 
@@ -104,10 +104,10 @@ func TestImportAkunKeepsChangedPassword(t *testing.T) {
 	}
 }
 
-func TestImportAkunDifferentPeran(t *testing.T) {
+func TestImportAccountsDifferentRole(t *testing.T) {
 	s, d := newTestServer(t)
 	tok := tokenFor(t, s, "KOOR1", "koordinator")
-	createAkun(t, d, "D01", "dosen", false)
+	createAccount(t, d, "D01", "dosen", false)
 
 	r := decodeReport(t, postCSV(t, s, "/api/v1/impor/akun", tok, akunHeader+
 		"D01,Dosen Satu,d1@contoh.test,koordinator\n"+
@@ -121,7 +121,7 @@ func TestImportAkunDifferentPeran(t *testing.T) {
 	}
 }
 
-func TestImportAkunWrongHeader(t *testing.T) {
+func TestImportAccountsWrongHeader(t *testing.T) {
 	s, _ := newTestServer(t)
 	tok := tokenFor(t, s, "KOOR1", "koordinator")
 
@@ -131,7 +131,7 @@ func TestImportAkunWrongHeader(t *testing.T) {
 	}
 }
 
-func TestImportAkunTooLarge(t *testing.T) {
+func TestImportAccountsTooLarge(t *testing.T) {
 	s, _ := newTestServer(t)
 	tok := tokenFor(t, s, "KOOR1", "koordinator")
 	line := "D01,Dosen Satu,d1@contoh.test,dosen\n"
@@ -142,7 +142,7 @@ func TestImportAkunTooLarge(t *testing.T) {
 	}
 }
 
-func TestImportAkunRoles(t *testing.T) {
+func TestImportAccountsRoles(t *testing.T) {
 	s, _ := newTestServer(t)
 	ids := map[string]string{"mahasiswa": "5025231009", "dosen": "D09", "mitra": "MTR-009"}
 	for peran, id := range ids {
@@ -159,15 +159,15 @@ func TestImportAkunRoles(t *testing.T) {
 
 const kelompokHeader = "kode_kelompok,nama,pembimbing,anggota\n"
 
-func seedKelompokAkun(t *testing.T, d *sql.DB) {
+func seedGroupAccounts(t *testing.T, d *sql.DB) {
 	t.Helper()
-	createAkun(t, d, "D01", "dosen", false)
+	createAccount(t, d, "D01", "dosen", false)
 	for _, nrp := range []string{"5025231001", "5025231002", "5025231003"} {
-		createAkun(t, d, nrp, "mahasiswa", false)
+		createAccount(t, d, nrp, "mahasiswa", false)
 	}
 }
 
-func anggotaOf(t *testing.T, d *sql.DB, kode string) []string {
+func membersOf(t *testing.T, d *sql.DB, kode string) []string {
 	t.Helper()
 	rows, err := d.Query(`SELECT nrp FROM anggota_kelompok WHERE kode_kelompok = $1 ORDER BY nrp`, kode)
 	if err != nil {
@@ -183,10 +183,10 @@ func anggotaOf(t *testing.T, d *sql.DB, kode string) []string {
 	return out
 }
 
-func TestImportKelompokReport(t *testing.T) {
+func TestImportGroupsReport(t *testing.T) {
 	s, d := newTestServer(t)
 	tok := tokenFor(t, s, "KOOR1", "koordinator")
-	seedKelompokAkun(t, d)
+	seedGroupAccounts(t, d)
 
 	r := decodeReport(t, postCSV(t, s, "/api/v1/impor/kelompok", tok, kelompokHeader+
 		"CP-2026-1-01,Satu,D01,5025231001\n"+
@@ -205,32 +205,32 @@ func TestImportKelompokReport(t *testing.T) {
 	}
 	var n int
 	d.QueryRow(`SELECT count(*) FROM kelompok WHERE kode_kelompok = 'CP-2026-1-02'`).Scan(&n)
-	if n != 0 || len(anggotaOf(t, d, "CP-2026-1-02")) != 0 {
+	if n != 0 || len(membersOf(t, d, "CP-2026-1-02")) != 0 {
 		t.Fatal("a rejected row must leave no kelompok or anggota behind")
 	}
 }
 
-func TestImportKelompokAgainReplacesAnggota(t *testing.T) {
+func TestImportGroupsAgainReplacesMembers(t *testing.T) {
 	s, d := newTestServer(t)
 	tok := tokenFor(t, s, "KOOR1", "koordinator")
-	seedKelompokAkun(t, d)
+	seedGroupAccounts(t, d)
 	decodeReport(t, postCSV(t, s, "/api/v1/impor/kelompok", tok, kelompokHeader+"CP-2026-1-07,Tujuh,D01,5025231001;5025231002\n"))
 
 	r := decodeReport(t, postCSV(t, s, "/api/v1/impor/kelompok", tok, kelompokHeader+"CP-2026-1-07,Tujuh,D01,5025231002;5025231003\n"))
 	if r.Succeeded != 1 {
 		t.Fatalf("report = %+v", r)
 	}
-	if got := anggotaOf(t, d, "CP-2026-1-07"); !reflect.DeepEqual(got, []string{"5025231002", "5025231003"}) {
+	if got := membersOf(t, d, "CP-2026-1-07"); !reflect.DeepEqual(got, []string{"5025231002", "5025231003"}) {
 		t.Fatalf("anggota = %v", got)
 	}
 
 	decodeReport(t, postCSV(t, s, "/api/v1/impor/kelompok", tok, "kode_kelompok,nama,pembimbing\nCP-2026-1-07,Tujuh Baru,D01\n"))
-	if got := anggotaOf(t, d, "CP-2026-1-07"); len(got) != 2 {
+	if got := membersOf(t, d, "CP-2026-1-07"); len(got) != 2 {
 		t.Fatalf("without the anggota column members must be kept, got %v", got)
 	}
 }
 
-func TestImportKelompokRoles(t *testing.T) {
+func TestImportGroupsRoles(t *testing.T) {
 	s, _ := newTestServer(t)
 	ids := map[string]string{"mahasiswa": "5025231009", "dosen": "D09", "mitra": "MTR-009"}
 	for peran, id := range ids {

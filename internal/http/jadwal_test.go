@@ -15,7 +15,7 @@ INSERT INTO ketersediaan_dosen (kode_dosen, jenis, rentang) VALUES
   ('D01', 'proposal', '[2026-12-14 07:00+07, 2026-12-14 20:00+07)'),
   ('D02', 'proposal', '[2026-12-14 07:00+07, 2026-12-14 20:00+07)');`
 
-func jadwalBody() map[string]any {
+func scheduleBody() map[string]any {
 	return map[string]any{
 		"kode_kelompok": "CP-2026-1-01",
 		"jenis":         "proposal",
@@ -25,14 +25,14 @@ func jadwalBody() map[string]any {
 	}
 }
 
-func TestJadwalkanHTTP(t *testing.T) {
+func TestScheduleHTTP(t *testing.T) {
 	s, d := newTestServer(t)
 	if _, err := d.Exec(jadwalFixtures); err != nil {
 		t.Fatal(err)
 	}
 	koor := tokenFor(t, s, "KOOR1", "koordinator")
 	dosen := tokenFor(t, s, "D09", "dosen")
-	body := jadwalBody()
+	body := scheduleBody()
 	h := s.Handler()
 
 	if w := call(t, h, "POST", "/api/v1/jadwal", "", body); w.Code != 401 || errorCode(t, w) != "TIDAK_TERAUTENTIKASI" {
@@ -56,7 +56,7 @@ func TestJadwalkanHTTP(t *testing.T) {
 	}
 }
 
-func TestPindahBatalHTTP(t *testing.T) {
+func TestMoveCancelHTTP(t *testing.T) {
 	s, d := newTestServer(t)
 	if _, err := d.Exec(jadwalFixtures); err != nil {
 		t.Fatal(err)
@@ -65,7 +65,7 @@ func TestPindahBatalHTTP(t *testing.T) {
 	dosen := tokenFor(t, s, "D09", "dosen")
 	h := s.Handler()
 
-	w := call(t, h, "POST", "/api/v1/jadwal", koor, jadwalBody())
+	w := call(t, h, "POST", "/api/v1/jadwal", koor, scheduleBody())
 	var j struct {
 		ID      int64  `json:"id"`
 		Selesai string `json:"selesai"`
@@ -115,7 +115,7 @@ func TestPindahBatalHTTP(t *testing.T) {
 	}
 }
 
-func TestSlotKosongHTTP(t *testing.T) {
+func TestFreeSlotsHTTP(t *testing.T) {
 	s, d := newTestServer(t)
 	if _, err := d.Exec(jadwalFixtures); err != nil {
 		t.Fatal(err)
@@ -145,7 +145,7 @@ func TestSlotKosongHTTP(t *testing.T) {
 	if w := call(t, h, "GET", url, koor, nil); w.Code != 422 || errorCode(t, w) != "VALIDASI_GAGAL" {
 		t.Fatalf("got %d %s", w.Code, w.Body.String())
 	}
-	if w := call(t, h, "POST", "/api/v1/jadwal", koor, jadwalBody()); w.Code != 201 {
+	if w := call(t, h, "POST", "/api/v1/jadwal", koor, scheduleBody()); w.Code != 201 {
 		t.Fatalf("got %d %s", w.Code, w.Body.String())
 	}
 	if w := call(t, h, "GET", url+"&panel=D01,D02", koor, nil); w.Code != 409 || errorCode(t, w) != "KELOMPOK_SUDAH_TERJADWAL" {

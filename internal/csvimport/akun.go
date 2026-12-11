@@ -23,16 +23,16 @@ var (
 	kodeMitra  = regexp.MustCompile(`^MTR-[0-9]{3}$`)
 )
 
-// ParseAkun keeps going past bad rows: they land in the failures with their
+// ParseAccounts keeps going past bad rows: they land in the failures with their
 // file line number, and total counts every data record seen.
-func ParseAkun(r io.Reader) (rows []AkunRow, failures []Failure, total int, err error) {
+func ParseAccounts(r io.Reader) (rows []AkunRow, failures []Failure, total int, err error) {
 	cr, _, err := newReader(r, akunHeader)
 	if err != nil {
 		return nil, nil, 0, err
 	}
 	seen := map[string]bool{}
 	failures, total, err = readRecords(cr, func(line int, rec []string) string {
-		row, reason := akunFromRecord(line, rec)
+		row, reason := accountFromRecord(line, rec)
 		if reason == "" && seen[row.Identitas] {
 			reason = "identitas ganda dalam berkas"
 		}
@@ -48,13 +48,13 @@ func ParseAkun(r io.Reader) (rows []AkunRow, failures []Failure, total int, err 
 	return rows, failures, total, nil
 }
 
-func akunFromRecord(line int, rec []string) (AkunRow, string) {
+func accountFromRecord(line int, rec []string) (AkunRow, string) {
 	if len(rec) != len(akunHeader) {
 		return AkunRow{}, fmt.Sprintf("jumlah kolom harus %d", len(akunHeader))
 	}
 	f := trimAll(rec)
 	a := AkunRow{Row: line, Identitas: f[0], Nama: f[1], Email: f[2], Peran: f[3]}
-	if reason := checkIdentitas(a.Identitas, a.Peran); reason != "" {
+	if reason := checkIdentity(a.Identitas, a.Peran); reason != "" {
 		return a, reason
 	}
 	switch n := utf8.RuneCountInString(a.Nama); {
@@ -69,7 +69,7 @@ func akunFromRecord(line int, rec []string) (AkunRow, string) {
 	return a, ""
 }
 
-func checkIdentitas(identitas, peran string) string {
+func checkIdentity(identitas, peran string) string {
 	switch peran {
 	case "mahasiswa":
 		if !nrpPattern.MatchString(identitas) {

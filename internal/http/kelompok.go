@@ -13,13 +13,13 @@ type kelompokBody struct {
 	Anggota      []string `json:"anggota"`
 }
 
-func (s *Server) listKelompok(w http.ResponseWriter, r *http.Request) {
+func (s *Server) listGroups(w http.ResponseWriter, r *http.Request) {
 	page, perPage, err := readPage(r)
 	if err != nil {
 		writeError(w, r, err)
 		return
 	}
-	list, total, err := store.ListKelompok(r.Context(), s.db, page, perPage)
+	list, total, err := store.ListGroups(r.Context(), s.db, page, perPage)
 	if err != nil {
 		writeError(w, r, err)
 		return

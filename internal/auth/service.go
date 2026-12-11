@@ -53,7 +53,7 @@ func (s *Service) Login(ctx context.Context, identitas, password, ip string) (Lo
 		return LoginResult{}, apperr.TooManyRequests().With("retry_after", int(wait/time.Second))
 	}
 
-	a, err := store.GetAkun(ctx, s.DB, identitas)
+	a, err := store.GetAccount(ctx, s.DB, identitas)
 	if errors.Is(err, sql.ErrNoRows) {
 		CheckPassword(dummyHash(), password)
 		s.Limiter.Fail(key)
@@ -76,7 +76,7 @@ func (s *Service) Login(ctx context.Context, identitas, password, ip string) (Lo
 }
 
 func (s *Service) ChangePassword(ctx context.Context, identitas, old, new string) error {
-	a, err := store.GetAkun(ctx, s.DB, identitas)
+	a, err := store.GetAccount(ctx, s.DB, identitas)
 	if err != nil {
 		return err
 	}
@@ -102,7 +102,7 @@ func EnsureCoordinator(ctx context.Context, db *sql.DB, identitas, initialPasswo
 	if err != nil {
 		return err
 	}
-	_, err = store.CreateAkunIfMissing(ctx, db, store.Akun{
+	_, err = store.CreateAccountIfMissing(ctx, db, store.Akun{
 		Identitas: identitas,
 		Peran:     "koordinator",
 		Nama:      "Koordinator",

@@ -21,7 +21,7 @@ type BarisJadwal struct {
 	DiubahPada   time.Time
 }
 
-// Panel dibaca dengan string_agg karena database/sql + pgx tidak memindai
+// Panel is read with string_agg because database/sql + pgx cannot scan arrays.
 const kolomJadwal = `
 SELECT j.id, j.kode_kelompok, k.nama, j.jenis, j.kode_ruang,
        lower(j.rentang), upper(j.rentang), j.status, j.dibuat_pada, j.diubah_pada,
@@ -42,24 +42,24 @@ const milikDosen = `EXISTS (SELECT 1 FROM panel_jadwal p WHERE p.jadwal_id = j.i
 
 const milikMahasiswa = `j.kode_kelompok IN (SELECT a.kode_kelompok FROM anggota_kelompok a WHERE a.nrp = $1)`
 
-func JadwalDosen(ctx context.Context, q Querier, kodeDosen, jenis string) ([]BarisJadwal, error) {
-	return jadwalSaya(ctx, q, pilihJadwalSaya+milikDosen+urutJadwalSaya, kodeDosen, jenis)
+func LecturerSchedules(ctx context.Context, q Querier, kodeDosen, jenis string) ([]BarisJadwal, error) {
+	return mySchedules(ctx, q, pilihJadwalSaya+milikDosen+urutJadwalSaya, kodeDosen, jenis)
 }
 
-func JadwalMahasiswa(ctx context.Context, q Querier, nrp, jenis string) ([]BarisJadwal, error) {
-	return jadwalSaya(ctx, q, pilihJadwalSaya+milikMahasiswa+urutJadwalSaya, nrp, jenis)
+func StudentSchedules(ctx context.Context, q Querier, nrp, jenis string) ([]BarisJadwal, error) {
+	return mySchedules(ctx, q, pilihJadwalSaya+milikMahasiswa+urutJadwalSaya, nrp, jenis)
 }
 
-func jadwalSaya(ctx context.Context, q Querier, query, identitas, jenis string) ([]BarisJadwal, error) {
+func mySchedules(ctx context.Context, q Querier, query, identitas, jenis string) ([]BarisJadwal, error) {
 	rows, err := q.QueryContext(ctx, query, identitas, jenis)
 	if err != nil {
 		return nil, err
 	}
-	return pindaiJadwal(rows)
+	return scanSchedules(rows)
 }
 
-// pindaiJadwal membaca semua baris (kolom sesuai kolomJadwal) lalu menutup rows.
-func pindaiJadwal(rows *sql.Rows) ([]BarisJadwal, error) {
+// scanSchedules reads every row (columns as in kolomJadwal), then closes rows.
+func scanSchedules(rows *sql.Rows) ([]BarisJadwal, error) {
 	defer rows.Close()
 	hasil := []BarisJadwal{}
 	for rows.Next() {

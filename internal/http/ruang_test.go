@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-func ruangServer(t *testing.T) (*Server, *sql.DB, string) {
+func roomServer(t *testing.T) (*Server, *sql.DB, string) {
 	t.Helper()
 	s, d := newTestServer(t)
 	if _, err := d.Exec(`DELETE FROM ruang`); err != nil {
@@ -19,7 +19,7 @@ func ruangServer(t *testing.T) (*Server, *sql.DB, string) {
 	return s, d, tokenFor(t, s, "KOOR1", "koordinator")
 }
 
-func decodeRuang(t *testing.T, w *httptest.ResponseRecorder, status int) ruangBody {
+func decodeRoom(t *testing.T, w *httptest.ResponseRecorder, status int) ruangBody {
 	t.Helper()
 	if w.Code != status {
 		t.Fatalf("status %d: %s", w.Code, w.Body.String())
@@ -33,11 +33,11 @@ func decodeRuang(t *testing.T, w *httptest.ResponseRecorder, status int) ruangBo
 
 func intPtr(n int) *int { return &n }
 
-func TestCreateRuang(t *testing.T) {
-	s, _, tok := ruangServer(t)
+func TestCreateRoom(t *testing.T) {
+	s, _, tok := roomServer(t)
 	h := s.Handler()
 
-	got := decodeRuang(t, call(t, h, "POST", "/api/v1/ruang", tok, map[string]any{"kode": "R-101", "nama": " Ruang 101 ", "kapasitas": 10}), http.StatusCreated)
+	got := decodeRoom(t, call(t, h, "POST", "/api/v1/ruang", tok, map[string]any{"kode": "R-101", "nama": " Ruang 101 ", "kapasitas": 10}), http.StatusCreated)
 	if want := (ruangBody{Kode: "R-101", Nama: "Ruang 101", Kapasitas: intPtr(10), Aktif: true}); !reflect.DeepEqual(got, want) {
 		t.Fatalf("created = %+v", got)
 	}
@@ -48,7 +48,7 @@ func TestCreateRuang(t *testing.T) {
 	}
 
 	w = call(t, h, "POST", "/api/v1/ruang", tok, map[string]any{"kode": "R-102", "nama": "Tanpa Kapasitas", "kapasitas": nil, "aktif": false})
-	if got := decodeRuang(t, w, http.StatusCreated); got.Kapasitas != nil || got.Aktif {
+	if got := decodeRoom(t, w, http.StatusCreated); got.Kapasitas != nil || got.Aktif {
 		t.Fatalf("created = %+v", got)
 	}
 	if !strings.Contains(w.Body.String(), `"kapasitas":null`) {
@@ -56,8 +56,8 @@ func TestCreateRuang(t *testing.T) {
 	}
 }
 
-func TestCreateRuangValidation(t *testing.T) {
-	s, _, tok := ruangServer(t)
+func TestCreateRoomValidation(t *testing.T) {
+	s, _, tok := roomServer(t)
 	cases := []struct {
 		body  map[string]any
 		field string
@@ -79,8 +79,8 @@ func TestCreateRuangValidation(t *testing.T) {
 	}
 }
 
-func TestListRuang(t *testing.T) {
-	s, _, tok := ruangServer(t)
+func TestListRooms(t *testing.T) {
+	s, _, tok := roomServer(t)
 	h := s.Handler()
 	call(t, h, "POST", "/api/v1/ruang", tok, map[string]any{"kode": "R-2", "nama": "Dua", "aktif": false})
 	call(t, h, "POST", "/api/v1/ruang", tok, map[string]any{"kode": "R-1", "nama": "Satu"})
@@ -105,23 +105,23 @@ func TestListRuang(t *testing.T) {
 	}
 }
 
-func TestListRuangEmptyIsArray(t *testing.T) {
-	s, _, tok := ruangServer(t)
+func TestListRoomsEmptyIsArray(t *testing.T) {
+	s, _, tok := roomServer(t)
 	if w := call(t, s.Handler(), "GET", "/api/v1/ruang", tok, nil); !strings.Contains(w.Body.String(), `"data":[]`) {
 		t.Fatalf("body = %s", w.Body.String())
 	}
 }
 
-func TestPatchRuang(t *testing.T) {
-	s, _, tok := ruangServer(t)
+func TestPatchRoom(t *testing.T) {
+	s, _, tok := roomServer(t)
 	h := s.Handler()
 	call(t, h, "POST", "/api/v1/ruang", tok, map[string]any{"kode": "R-1", "nama": "Satu", "kapasitas": 8})
 
-	got := decodeRuang(t, call(t, h, "PATCH", "/api/v1/ruang/R-1", tok, map[string]any{"aktif": false}), http.StatusOK)
+	got := decodeRoom(t, call(t, h, "PATCH", "/api/v1/ruang/R-1", tok, map[string]any{"aktif": false}), http.StatusOK)
 	if want := (ruangBody{Kode: "R-1", Nama: "Satu", Kapasitas: intPtr(8), Aktif: false}); !reflect.DeepEqual(got, want) {
 		t.Fatalf("only aktif = %+v", got)
 	}
-	got = decodeRuang(t, call(t, h, "PATCH", "/api/v1/ruang/R-1", tok, `{"kapasitas":null,"nama":"Baru"}`), http.StatusOK)
+	got = decodeRoom(t, call(t, h, "PATCH", "/api/v1/ruang/R-1", tok, `{"kapasitas":null,"nama":"Baru"}`), http.StatusOK)
 	if want := (ruangBody{Kode: "R-1", Nama: "Baru", Aktif: false}); !reflect.DeepEqual(got, want) {
 		t.Fatalf("clear kapasitas = %+v", got)
 	}
@@ -149,8 +149,8 @@ func TestPatchRuang(t *testing.T) {
 	}
 }
 
-func TestRuangRoles(t *testing.T) {
-	s, _, _ := ruangServer(t)
+func TestRoomRoles(t *testing.T) {
+	s, _, _ := roomServer(t)
 	ids := map[string]string{"mahasiswa": "5025231009", "dosen": "D09", "mitra": "MTR-009"}
 	routes := []struct{ method, path, body string }{
 		{"GET", "/api/v1/ruang", ""},

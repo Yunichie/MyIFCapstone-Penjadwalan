@@ -25,14 +25,14 @@ func newService(t *testing.T, schema string) (*auth.Service, *sql.DB) {
 	}, d
 }
 
-func createAkun(t *testing.T, d *sql.DB, identitas, peran, password string) {
+func createAccount(t *testing.T, d *sql.DB, identitas, peran, password string) {
 	t.Helper()
 	h, err := auth.HashPassword(password)
 	if err != nil {
 		t.Fatal(err)
 	}
 	a := store.Akun{Identitas: identitas, Peran: peran, Nama: "Uji", Email: "uji@contoh.test", HashSandi: h}
-	if _, err := store.CreateAkunIfMissing(context.Background(), d, a); err != nil {
+	if _, err := store.CreateAccountIfMissing(context.Background(), d, a); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -48,7 +48,7 @@ func expectAppErr(t *testing.T, err error, status int, code string) *apperr.Erro
 
 func TestLogin(t *testing.T) {
 	s, d := newService(t, "auth_login")
-	createAkun(t, d, "D01", "dosen", initial)
+	createAccount(t, d, "D01", "dosen", initial)
 
 	r, err := s.Login(context.Background(), " D01 ", initial, "1.1.1.1")
 	if err != nil {
@@ -64,7 +64,7 @@ func TestLogin(t *testing.T) {
 
 func TestLoginFailuresLookAlike(t *testing.T) {
 	s, d := newService(t, "auth_login_fail")
-	createAkun(t, d, "D01", "dosen", initial)
+	createAccount(t, d, "D01", "dosen", initial)
 	ctx := context.Background()
 
 	_, errWrong := s.Login(ctx, "D01", "salah-123", "1.1.1.1")
@@ -86,7 +86,7 @@ func TestLoginEmptyFields(t *testing.T) {
 
 func TestLoginBlockedAfterFiveFailures(t *testing.T) {
 	s, d := newService(t, "auth_login_block")
-	createAkun(t, d, "D01", "dosen", initial)
+	createAccount(t, d, "D01", "dosen", initial)
 	ctx := context.Background()
 	for range 5 {
 		s.Login(ctx, "D01", "salah-123", "1.1.1.1")
@@ -104,7 +104,7 @@ func TestLoginBlockedAfterFiveFailures(t *testing.T) {
 
 func TestLoginSuccessResetsFailures(t *testing.T) {
 	s, d := newService(t, "auth_login_reset")
-	createAkun(t, d, "D01", "dosen", initial)
+	createAccount(t, d, "D01", "dosen", initial)
 	ctx := context.Background()
 	for range 4 {
 		s.Login(ctx, "D01", "salah-123", "1.1.1.1")
@@ -122,7 +122,7 @@ func TestLoginSuccessResetsFailures(t *testing.T) {
 
 func TestChangePassword(t *testing.T) {
 	s, d := newService(t, "auth_change")
-	createAkun(t, d, "D01", "dosen", initial)
+	createAccount(t, d, "D01", "dosen", initial)
 	ctx := context.Background()
 
 	e := expectAppErr(t, s.ChangePassword(ctx, "D01", "salah-123", "sandi-baru-123"), 422, "VALIDASI_GAGAL")
@@ -149,11 +149,11 @@ func TestEnsureCoordinator(t *testing.T) {
 	if err := auth.EnsureCoordinator(ctx, d, "KOOR1", initial); err != nil {
 		t.Fatal(err)
 	}
-	first, _ := store.GetAkun(ctx, d, "KOOR1")
+	first, _ := store.GetAccount(ctx, d, "KOOR1")
 	if err := auth.EnsureCoordinator(ctx, d, "KOOR1", initial); err != nil {
 		t.Fatal(err)
 	}
-	second, _ := store.GetAkun(ctx, d, "KOOR1")
+	second, _ := store.GetAccount(ctx, d, "KOOR1")
 	if first != second || first.Peran != "koordinator" || !first.WajibGantiSandi || !auth.CheckPassword(first.HashSandi, initial) {
 		t.Fatalf("first = %+v, second = %+v", first, second)
 	}

@@ -26,14 +26,14 @@ var (
 	kodeKelompok          = regexp.MustCompile(`^CP-[0-9]{4}-[0-9]-[0-9]{2}$`)
 )
 
-func ParseKelompok(r io.Reader) (rows []KelompokRow, failures []Failure, total int, err error) {
+func ParseGroups(r io.Reader) (rows []KelompokRow, failures []Failure, total int, err error) {
 	cr, header, err := newReader(r, kelompokHeader, kelompokAnggotaHeader)
 	if err != nil {
 		return nil, nil, 0, err
 	}
 	seen := map[string]bool{}
 	failures, total, err = readRecords(cr, func(line int, rec []string) string {
-		row, reason := kelompokFromRecord(line, rec, len(header))
+		row, reason := groupFromRecord(line, rec, len(header))
 		if reason == "" && seen[row.KodeKelompok] {
 			reason = "kode kelompok ganda dalam berkas"
 		}
@@ -49,7 +49,7 @@ func ParseKelompok(r io.Reader) (rows []KelompokRow, failures []Failure, total i
 	return rows, failures, total, nil
 }
 
-func kelompokFromRecord(line int, rec []string, columns int) (KelompokRow, string) {
+func groupFromRecord(line int, rec []string, columns int) (KelompokRow, string) {
 	if len(rec) != columns {
 		return KelompokRow{}, fmt.Sprintf("jumlah kolom harus %d", columns)
 	}

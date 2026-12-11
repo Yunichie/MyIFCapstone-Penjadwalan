@@ -14,25 +14,25 @@ const (
 	kelompokAnggotaHeader = "kode_kelompok,nama,pembimbing,anggota\n"
 )
 
-func parseKelompok(t *testing.T, body string) ([]csvimport.KelompokRow, []csvimport.Failure, int) {
+func parseGroups(t *testing.T, body string) ([]csvimport.KelompokRow, []csvimport.Failure, int) {
 	t.Helper()
-	rows, failures, total, err := csvimport.ParseKelompok(strings.NewReader(body))
+	rows, failures, total, err := csvimport.ParseGroups(strings.NewReader(body))
 	if err != nil {
 		t.Fatalf("ParseKelompok: %v", err)
 	}
 	return rows, failures, total
 }
 
-func TestParseKelompokWithoutAnggota(t *testing.T) {
-	rows, failures, total := parseKelompok(t, kelompokHeader+"CP-2026-1-07, Kelompok Tujuh ,D01\n")
+func TestParseGroupsWithoutMembers(t *testing.T) {
+	rows, failures, total := parseGroups(t, kelompokHeader+"CP-2026-1-07, Kelompok Tujuh ,D01\n")
 	want := []csvimport.KelompokRow{{Row: 2, KodeKelompok: "CP-2026-1-07", Nama: "Kelompok Tujuh", Pembimbing: "D01"}}
 	if !reflect.DeepEqual(rows, want) || len(failures) != 0 || total != 1 {
 		t.Fatalf("rows=%+v failures=%+v total=%d", rows, failures, total)
 	}
 }
 
-func TestParseKelompokWithAnggota(t *testing.T) {
-	rows, failures, _ := parseKelompok(t, kelompokAnggotaHeader+
+func TestParseGroupsWithMembers(t *testing.T) {
+	rows, failures, _ := parseGroups(t, kelompokAnggotaHeader+
 		"CP-2026-1-07,Kelompok Tujuh,D01,5025231002; 5025231001;5025231002\n"+
 		"CP-2026-1-08,Kelompok Delapan,D02,\n")
 	want := []csvimport.KelompokRow{
@@ -44,14 +44,14 @@ func TestParseKelompokWithAnggota(t *testing.T) {
 	}
 }
 
-func TestParseKelompokWrongHeader(t *testing.T) {
-	_, _, _, err := csvimport.ParseKelompok(strings.NewReader("kode,nama,pembimbing\n"))
+func TestParseGroupsWrongHeader(t *testing.T) {
+	_, _, _, err := csvimport.ParseGroups(strings.NewReader("kode,nama,pembimbing\n"))
 	if e, ok := apperr.As(err); !ok || e.Code != "PERMINTAAN_RUSAK" {
 		t.Fatalf("err = %v, want PERMINTAAN_RUSAK", err)
 	}
 }
 
-func TestParseKelompokRowFailures(t *testing.T) {
+func TestParseGroupsRowFailures(t *testing.T) {
 	cases := []struct {
 		name, line, reason string
 	}{
@@ -64,7 +64,7 @@ func TestParseKelompokRowFailures(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			rows, failures, total := parseKelompok(t, kelompokAnggotaHeader+c.line+"\n")
+			rows, failures, total := parseGroups(t, kelompokAnggotaHeader+c.line+"\n")
 			want := []csvimport.Failure{{Row: 2, Reason: c.reason}}
 			if len(rows) != 0 || !reflect.DeepEqual(failures, want) || total != 1 {
 				t.Fatalf("rows=%+v failures=%+v total=%d", rows, failures, total)
@@ -73,8 +73,8 @@ func TestParseKelompokRowFailures(t *testing.T) {
 	}
 }
 
-func TestParseKelompokDuplicateKode(t *testing.T) {
-	rows, failures, _ := parseKelompok(t, kelompokHeader+
+func TestParseGroupsDuplicateCode(t *testing.T) {
+	rows, failures, _ := parseGroups(t, kelompokHeader+
 		"CP-2026-1-07,Kelompok Tujuh,D01\n"+
 		"CP-2026-1-07,Kelompok Kembar,D02\n")
 	want := []csvimport.Failure{{Row: 3, Reason: "kode kelompok ganda dalam berkas"}}

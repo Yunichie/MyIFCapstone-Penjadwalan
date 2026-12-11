@@ -33,7 +33,7 @@ type SlotKosong struct {
 	Slot         []Slot   `json:"slot"`
 }
 
-func (l Layanan) SlotKosong(ctx context.Context, c CariSlot) (SlotKosong, error) {
+func (l Layanan) FreeSlots(ctx context.Context, c CariSlot) (SlotKosong, error) {
 	d := map[string]string{}
 	if c.KodeKelompok == "" {
 		d["kode_kelompok"] = "wajib diisi"
@@ -54,14 +54,14 @@ func (l Layanan) SlotKosong(ctx context.Context, c CariSlot) (SlotKosong, error)
 		return SlotKosong{}, apperr.Validation(d)
 	}
 
-	jenis, err := store.JenisSidangByKode(ctx, l.DB, c.Jenis)
+	jenis, err := store.DefenseTypeByCode(ctx, l.DB, c.Jenis)
 	if err != nil {
-		return SlotKosong{}, temukan(err, "Jenis sidang "+c.Jenis+" tidak ditemukan")
+		return SlotKosong{}, notFound(err, "Jenis sidang "+c.Jenis+" tidak ditemukan")
 	}
-	if _, err := store.KelompokByKode(ctx, l.DB, c.KodeKelompok); err != nil {
-		return SlotKosong{}, temukan(err, "Kelompok "+c.KodeKelompok+" tidak ditemukan")
+	if _, err := store.GroupByCode(ctx, l.DB, c.KodeKelompok); err != nil {
+		return SlotKosong{}, notFound(err, "Kelompok "+c.KodeKelompok+" tidak ditemukan")
 	}
-	sudah, err := store.SudahTerjadwal(ctx, l.DB, c.KodeKelompok, c.Jenis)
+	sudah, err := store.IsScheduled(ctx, l.DB, c.KodeKelompok, c.Jenis)
 	if err != nil {
 		return SlotKosong{}, err
 	}
@@ -69,7 +69,7 @@ func (l Layanan) SlotKosong(ctx context.Context, c CariSlot) (SlotKosong, error)
 		return SlotKosong{}, apperr.Conflict("KELOMPOK_SUDAH_TERJADWAL", c.KodeKelompok+" sudah terjadwal untuk sidang "+c.Jenis)
 	}
 	aktif := true
-	rooms, err := store.ListRuang(ctx, l.DB, &aktif)
+	rooms, err := store.ListRooms(ctx, l.DB, &aktif)
 	if err != nil {
 		return SlotKosong{}, err
 	}
@@ -82,8 +82,8 @@ func (l Layanan) SlotKosong(ctx context.Context, c CariSlot) (SlotKosong, error)
 			continue
 		}
 		for _, r := range rooms {
-			j := JadwalBaru{KodeKelompok: c.KodeKelompok, Jenis: c.Jenis, KodeRuang: r.Kode, Mulai: mulai, Panel: c.Panel}.jadwal()
-			ok, err := l.bebas(ctx, &j)
+			j := JadwalBaru{KodeKelompok: c.KodeKelompok, Jenis: c.Jenis, KodeRuang: r.Kode, Mulai: mulai, Panel: c.Panel}.toSchedule()
+			ok, err := l.isFree(ctx, &j)
 			if err != nil {
 				return SlotKosong{}, err
 			}
@@ -101,16 +101,16 @@ func (l Layanan) SlotKosong(ctx context.Context, c CariSlot) (SlotKosong, error)
 	}, nil
 }
 
-func (l Layanan) bebas(ctx context.Context, j *Jadwal) (bool, error) {
+func (l Layanan) isFree(ctx context.Context, j *Jadwal) (bool, error) {
 	ok := false
 	err := store.InTx(ctx, l.DB, func(tx *sql.Tx) error {
-		if err := l.periksa(ctx, tx, j, nil); err != nil {
+		if err := l.check(ctx, tx, j, nil); err != nil {
 			if e, isApp := apperr.As(err); isApp && e.Status == http.StatusConflict {
 				return nil
 			}
 			return err
 		}
-		bentrok, err := store.Bentrok(ctx, tx, j.KodeRuang, j.Panel, j.Mulai, j.Selesai)
+		bentrok, err := store.HasClash(ctx, tx, j.KodeRuang, j.Panel, j.Mulai, j.Selesai)
 		ok = !bentrok
 		return err
 	})

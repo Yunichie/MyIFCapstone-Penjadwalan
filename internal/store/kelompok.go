@@ -14,16 +14,16 @@ type KelompokRecord struct {
 	Anggota      []string
 }
 
-// SaveKelompok returns a non-empty reason when the row is rejected; the caller
+// SaveGroup returns a non-empty reason when the row is rejected; the caller
 // must then roll back tx. Locking each member's akun row serialises imports
 // that try to put the same mahasiswa into two kelompok.
-func SaveKelompok(ctx context.Context, tx *sql.Tx, k KelompokRecord, replaceAnggota bool) (string, error) {
-	if ok, err := hasPeran(ctx, tx, k.Pembimbing, "dosen", false); err != nil || !ok {
+func SaveGroup(ctx context.Context, tx *sql.Tx, k KelompokRecord, replaceAnggota bool) (string, error) {
+	if ok, err := hasRole(ctx, tx, k.Pembimbing, "dosen", false); err != nil || !ok {
 		return "pembimbing harus dosen terdaftar", err
 	}
 	if replaceAnggota {
 		for _, nrp := range k.Anggota {
-			if ok, err := hasPeran(ctx, tx, nrp, "mahasiswa", true); err != nil || !ok {
+			if ok, err := hasRole(ctx, tx, nrp, "mahasiswa", true); err != nil || !ok {
 				return nrp + " bukan mahasiswa terdaftar", err
 			}
 			var other string
@@ -57,7 +57,7 @@ func SaveKelompok(ctx context.Context, tx *sql.Tx, k KelompokRecord, replaceAngg
 	return "", nil
 }
 
-func hasPeran(ctx context.Context, tx *sql.Tx, identitas, peran string, lock bool) (bool, error) {
+func hasRole(ctx context.Context, tx *sql.Tx, identitas, peran string, lock bool) (bool, error) {
 	query := `SELECT peran FROM akun WHERE identitas = $1`
 	if lock {
 		query += ` FOR UPDATE`
@@ -70,7 +70,7 @@ func hasPeran(ctx context.Context, tx *sql.Tx, identitas, peran string, lock boo
 	return got == peran, err
 }
 
-func ListKelompok(ctx context.Context, q Querier, page, perPage int) ([]KelompokRecord, int, error) {
+func ListGroups(ctx context.Context, q Querier, page, perPage int) ([]KelompokRecord, int, error) {
 	var total int
 	if err := q.QueryRowContext(ctx, `SELECT count(*) FROM kelompok`).Scan(&total); err != nil {
 		return nil, 0, err

@@ -8,10 +8,10 @@ import (
 	"testing"
 )
 
-func TestListKelompokPage(t *testing.T) {
+func TestListGroupsPage(t *testing.T) {
 	s, d := newTestServer(t)
 	tok := tokenFor(t, s, "KOOR1", "koordinator")
-	seedKelompokAkun(t, d)
+	seedGroupAccounts(t, d)
 	decodeReport(t, postCSV(t, s, "/api/v1/impor/kelompok", tok, kelompokHeader+
 		"CP-2026-1-03,Tiga,D01,\n"+
 		"CP-2026-1-01,Satu,D01,5025231002;5025231001\n"+
@@ -34,7 +34,7 @@ func TestListKelompokPage(t *testing.T) {
 	}
 }
 
-func TestListKelompokEmptyArrays(t *testing.T) {
+func TestListGroupsEmptyArrays(t *testing.T) {
 	s, d := newTestServer(t)
 	tok := tokenFor(t, s, "KOOR1", "koordinator")
 
@@ -43,7 +43,7 @@ func TestListKelompokEmptyArrays(t *testing.T) {
 		t.Fatalf("body = %s", w.Body.String())
 	}
 
-	seedKelompokAkun(t, d)
+	seedGroupAccounts(t, d)
 	decodeReport(t, postCSV(t, s, "/api/v1/impor/kelompok", tok, kelompokHeader+"CP-2026-1-01,Satu,D01,\n"))
 	w = call(t, s.Handler(), "GET", "/api/v1/kelompok", tok, nil)
 	if !strings.Contains(w.Body.String(), `"anggota":[]`) {
@@ -51,7 +51,7 @@ func TestListKelompokEmptyArrays(t *testing.T) {
 	}
 }
 
-func TestListKelompokInvalidPage(t *testing.T) {
+func TestListGroupsInvalidPage(t *testing.T) {
 	s, _ := newTestServer(t)
 	tok := tokenFor(t, s, "KOOR1", "koordinator")
 	for _, q := range []string{"per_halaman=101", "halaman=0", "halaman=abc"} {
@@ -62,7 +62,7 @@ func TestListKelompokInvalidPage(t *testing.T) {
 	}
 }
 
-func TestListKelompokRoles(t *testing.T) {
+func TestListGroupsRoles(t *testing.T) {
 	s, _ := newTestServer(t)
 	ids := map[string]string{"mahasiswa": "5025231009", "dosen": "D09", "mitra": "MTR-009"}
 	for peran, id := range ids {

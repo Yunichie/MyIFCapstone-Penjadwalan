@@ -45,7 +45,7 @@ func setup(t *testing.T) (penjadwalan.Layanan, *sql.DB) {
 	return penjadwalan.Layanan{DB: d, Jam: clock.WorkHours{Start: 7 * 60, End: 20 * 60}}, d
 }
 
-func jam(tanggal, hhmm string) time.Time {
+func at(tanggal, hhmm string) time.Time {
 	t, err := time.Parse("2006-01-02 15:04 -0700", tanggal+" "+hhmm+" +0700")
 	if err != nil {
 		panic(err)
@@ -53,17 +53,17 @@ func jam(tanggal, hhmm string) time.Time {
 	return t
 }
 
-func baru(kelompok, ruang, mulai string, panel ...string) penjadwalan.JadwalBaru {
+func newInput(kelompok, ruang, mulai string, panel ...string) penjadwalan.JadwalBaru {
 	return penjadwalan.JadwalBaru{
 		KodeKelompok: kelompok,
 		Jenis:        "proposal",
 		KodeRuang:    ruang,
-		Mulai:        jam("2026-12-14", mulai),
+		Mulai:        at("2026-12-14", mulai),
 		Panel:        panel,
 	}
 }
 
-func kode(err error) string {
+func errCode(err error) string {
 	if e, ok := apperr.As(err); ok {
 		return e.Code
 	}
@@ -73,14 +73,14 @@ func kode(err error) string {
 	return ""
 }
 
-func TestJadwalkan(t *testing.T) {
+func TestSchedule(t *testing.T) {
 	l, d := setup(t)
-	j, err := l.Jadwalkan(context.Background(), baru("CP-2026-1-01", "IF-101", "09:00", "D02", "D01"))
+	j, err := l.Schedule(context.Background(), newInput("CP-2026-1-01", "IF-101", "09:00", "D02", "D01"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	if j.ID == 0 || j.NamaKelompok != "Kelompok 1" || j.Status != "terjadwal" ||
-		!j.Selesai.Equal(jam("2026-12-14", "09:30")) || fmt.Sprint(j.Panel) != "[D01 D02]" {
+		!j.Selesai.Equal(at("2026-12-14", "09:30")) || fmt.Sprint(j.Panel) != "[D01 D02]" {
 		t.Fatalf("got %+v", j)
 	}
 	var n int
@@ -89,64 +89,64 @@ func TestJadwalkan(t *testing.T) {
 	}
 }
 
-func TestJadwalkanDitolak(t *testing.T) {
+func TestScheduleRejected(t *testing.T) {
 	l, _ := setup(t)
-	luarJendela := baru("CP-2026-1-01", "IF-101", "09:00", "D01", "D02")
-	luarJendela.Mulai = jam("2026-12-21", "09:00")
+	luarJendela := newInput("CP-2026-1-01", "IF-101", "09:00", "D01", "D02")
+	luarJendela.Mulai = at("2026-12-21", "09:00")
 	cases := []struct {
 		name string
 		b    penjadwalan.JadwalBaru
 		want string
 	}{
-		{"kelompok kosong", baru("", "IF-101", "09:00", "D01", "D02"), "VALIDASI_GAGAL"},
-		{"menit tidak rata", baru("CP-2026-1-01", "IF-101", "09:15", "D01", "D02"), "VALIDASI_GAGAL"},
-		{"dosen ganda", baru("CP-2026-1-01", "IF-101", "09:00", "D01", "D01"), "VALIDASI_GAGAL"},
+		{"kelompok kosong", newInput("", "IF-101", "09:00", "D01", "D02"), "VALIDASI_GAGAL"},
+		{"menit tidak rata", newInput("CP-2026-1-01", "IF-101", "09:15", "D01", "D02"), "VALIDASI_GAGAL"},
+		{"dosen ganda", newInput("CP-2026-1-01", "IF-101", "09:00", "D01", "D01"), "VALIDASI_GAGAL"},
 		{"luar jendela", luarJendela, "VALIDASI_GAGAL"},
-		{"luar jam kerja", baru("CP-2026-1-01", "IF-101", "06:30", "D01", "D02"), "VALIDASI_GAGAL"},
-		{"panel kurang", baru("CP-2026-1-01", "IF-101", "09:00", "D01"), "VALIDASI_GAGAL"},
-		{"tanpa pembimbing", baru("CP-2026-1-01", "IF-101", "09:00", "D02", "D03"), "VALIDASI_GAGAL"},
-		{"bukan dosen", baru("CP-2026-1-01", "IF-101", "09:00", "D01", "5025000001"), "VALIDASI_GAGAL"},
-		{"kelompok tidak ada", baru("CP-2026-1-99", "IF-101", "09:00", "D01", "D02"), "TIDAK_DITEMUKAN"},
-		{"ruang tidak ada", baru("CP-2026-1-01", "X-1", "09:00", "D01", "D02"), "TIDAK_DITEMUKAN"},
-		{"kapasitas", baru("CP-2026-1-01", "KECIL", "09:00", "D01", "D02"), "KAPASITAS_RUANG_KURANG"},
-		{"ruang nonaktif", baru("CP-2026-1-01", "MATI", "09:00", "D01", "D02"), "RUANG_TIDAK_TERSEDIA"},
-		{"ruang di luar blok", baru("CP-2026-1-01", "TERBATAS", "09:00", "D01", "D02"), "RUANG_TIDAK_TERSEDIA"},
-		{"kelompok di luar blok", baru("CP-2026-1-51", "IF-101", "09:00", "D01", "D02"), "KELOMPOK_TIDAK_TERSEDIA"},
-		{"dosen tanpa blok", baru("CP-2026-1-01", "IF-101", "09:00", "D01", "D03"), "DOSEN_TIDAK_TERSEDIA"},
+		{"luar jam kerja", newInput("CP-2026-1-01", "IF-101", "06:30", "D01", "D02"), "VALIDASI_GAGAL"},
+		{"panel kurang", newInput("CP-2026-1-01", "IF-101", "09:00", "D01"), "VALIDASI_GAGAL"},
+		{"tanpa pembimbing", newInput("CP-2026-1-01", "IF-101", "09:00", "D02", "D03"), "VALIDASI_GAGAL"},
+		{"bukan dosen", newInput("CP-2026-1-01", "IF-101", "09:00", "D01", "5025000001"), "VALIDASI_GAGAL"},
+		{"kelompok tidak ada", newInput("CP-2026-1-99", "IF-101", "09:00", "D01", "D02"), "TIDAK_DITEMUKAN"},
+		{"ruang tidak ada", newInput("CP-2026-1-01", "X-1", "09:00", "D01", "D02"), "TIDAK_DITEMUKAN"},
+		{"kapasitas", newInput("CP-2026-1-01", "KECIL", "09:00", "D01", "D02"), "KAPASITAS_RUANG_KURANG"},
+		{"ruang nonaktif", newInput("CP-2026-1-01", "MATI", "09:00", "D01", "D02"), "RUANG_TIDAK_TERSEDIA"},
+		{"ruang di luar blok", newInput("CP-2026-1-01", "TERBATAS", "09:00", "D01", "D02"), "RUANG_TIDAK_TERSEDIA"},
+		{"kelompok di luar blok", newInput("CP-2026-1-51", "IF-101", "09:00", "D01", "D02"), "KELOMPOK_TIDAK_TERSEDIA"},
+		{"dosen tanpa blok", newInput("CP-2026-1-01", "IF-101", "09:00", "D01", "D03"), "DOSEN_TIDAK_TERSEDIA"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if _, err := l.Jadwalkan(context.Background(), c.b); kode(err) != c.want {
+			if _, err := l.Schedule(context.Background(), c.b); errCode(err) != c.want {
 				t.Fatalf("got %v, want %s", err, c.want)
 			}
 		})
 	}
 	for _, b := range []penjadwalan.JadwalBaru{
-		baru("CP-2026-1-01", "TERBATAS", "08:00", "D01", "D02"),
-		baru("CP-2026-1-51", "IF-102", "13:30", "D01", "D02"),
+		newInput("CP-2026-1-01", "TERBATAS", "08:00", "D01", "D02"),
+		newInput("CP-2026-1-51", "IF-102", "13:30", "D01", "D02"),
 	} {
-		if _, err := l.Jadwalkan(context.Background(), b); err != nil {
+		if _, err := l.Schedule(context.Background(), b); err != nil {
 			t.Fatalf("%+v: %v", b, err)
 		}
 	}
 }
 
-func TestJadwalkanBentrok(t *testing.T) {
+func TestScheduleConflict(t *testing.T) {
 	l, d := setup(t)
 	ctx := context.Background()
-	if _, err := l.Jadwalkan(ctx, baru("CP-2026-1-01", "IF-101", "09:00", "D01", "D02")); err != nil {
+	if _, err := l.Schedule(ctx, newInput("CP-2026-1-01", "IF-101", "09:00", "D01", "D02")); err != nil {
 		t.Fatal(err)
 	}
-	_, err := l.Jadwalkan(ctx, baru("CP-2026-1-03", "IF-101", "09:00", "D01", "D02"))
-	if kode(err) != "BENTROK_RUANG" {
+	_, err := l.Schedule(ctx, newInput("CP-2026-1-03", "IF-101", "09:00", "D01", "D02"))
+	if errCode(err) != "BENTROK_RUANG" {
 		t.Fatalf("got %v", err)
 	}
-	_, err = l.Jadwalkan(ctx, baru("CP-2026-1-03", "IF-102", "09:00", "D01", "D02"))
-	if e, _ := apperr.As(err); kode(err) != "BENTROK_PENGUJI" || e.Detail["kode_dosen"] != "D01" {
+	_, err = l.Schedule(ctx, newInput("CP-2026-1-03", "IF-102", "09:00", "D01", "D02"))
+	if e, _ := apperr.As(err); errCode(err) != "BENTROK_PENGUJI" || e.Detail["kode_dosen"] != "D01" {
 		t.Fatalf("got %v", err)
 	}
-	_, err = l.Jadwalkan(ctx, baru("CP-2026-1-01", "IF-102", "10:00", "D01", "D02"))
-	if kode(err) != "KELOMPOK_SUDAH_TERJADWAL" {
+	_, err = l.Schedule(ctx, newInput("CP-2026-1-01", "IF-102", "10:00", "D01", "D02"))
+	if errCode(err) != "KELOMPOK_SUDAH_TERJADWAL" {
 		t.Fatalf("got %v", err)
 	}
 	var n int
@@ -155,32 +155,32 @@ func TestJadwalkanBentrok(t *testing.T) {
 	}
 }
 
-func TestBatalkan(t *testing.T) {
+func TestCancel(t *testing.T) {
 	l, _ := setup(t)
 	ctx := context.Background()
-	j, err := l.Jadwalkan(ctx, baru("CP-2026-1-01", "IF-101", "09:00", "D01", "D02"))
+	j, err := l.Schedule(ctx, newInput("CP-2026-1-01", "IF-101", "09:00", "D01", "D02"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := l.Batalkan(ctx, j.ID)
+	b, err := l.Cancel(ctx, j.ID)
 	if err != nil || b.Status != "dibatalkan" || fmt.Sprint(b.Panel) != "[D01 D02]" || !b.Mulai.Equal(j.Mulai) ||
 		b.NamaKelompok != "Kelompok 1" {
 		t.Fatalf("got %+v, %v", b, err)
 	}
-	if _, err := l.Batalkan(ctx, j.ID); kode(err) != "JADWAL_DIBATALKAN" {
+	if _, err := l.Cancel(ctx, j.ID); errCode(err) != "JADWAL_DIBATALKAN" {
 		t.Fatalf("second cancel: %v", err)
 	}
-	if _, err := l.Batalkan(ctx, 999999); kode(err) != "TIDAK_DITEMUKAN" {
+	if _, err := l.Cancel(ctx, 999999); errCode(err) != "TIDAK_DITEMUKAN" {
 		t.Fatalf("missing: %v", err)
 	}
-	if _, err := l.Jadwalkan(ctx, baru("CP-2026-1-01", "IF-101", "09:00", "D01", "D02")); err != nil {
+	if _, err := l.Schedule(ctx, newInput("CP-2026-1-01", "IF-101", "09:00", "D01", "D02")); err != nil {
 		t.Fatalf("reschedule after cancel: %v", err)
 	}
 }
 
-func jadwalkan(t *testing.T, l penjadwalan.Layanan, b penjadwalan.JadwalBaru) penjadwalan.Jadwal {
+func mustSchedule(t *testing.T, l penjadwalan.Layanan, b penjadwalan.JadwalBaru) penjadwalan.Jadwal {
 	t.Helper()
-	j, err := l.Jadwalkan(context.Background(), b)
+	j, err := l.Schedule(context.Background(), b)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -200,12 +200,12 @@ func snapshot(t *testing.T, d *sql.DB) string {
 
 func ptr[T any](v T) *T { return &v }
 
-func TestPindahkan(t *testing.T) {
+func TestMove(t *testing.T) {
 	l, d := setup(t)
-	j := jadwalkan(t, l, baru("CP-2026-1-01", "IF-101", "09:00", "D01", "D02"))
-	p, err := l.Pindahkan(context.Background(), j.ID,
-		penjadwalan.JadwalUbah{KodeRuang: ptr("IF-102"), Mulai: ptr(jam("2026-12-14", "10:00"))})
-	if err != nil || p.KodeRuang != "IF-102" || !p.Selesai.Equal(jam("2026-12-14", "10:30")) ||
+	j := mustSchedule(t, l, newInput("CP-2026-1-01", "IF-101", "09:00", "D01", "D02"))
+	p, err := l.Move(context.Background(), j.ID,
+		penjadwalan.JadwalUbah{KodeRuang: ptr("IF-102"), Mulai: ptr(at("2026-12-14", "10:00"))})
+	if err != nil || p.KodeRuang != "IF-102" || !p.Selesai.Equal(at("2026-12-14", "10:30")) ||
 		fmt.Sprint(p.Panel) != "[D01 D02]" || !p.DibuatPada.Equal(j.DibuatPada) || p.Status != "terjadwal" ||
 		p.NamaKelompok != "Kelompok 1" {
 		t.Fatalf("got %+v, %v", p, err)
@@ -216,22 +216,22 @@ func TestPindahkan(t *testing.T) {
 	}
 }
 
-func TestPindahkanPanelSaja(t *testing.T) {
+func TestMovePanelOnly(t *testing.T) {
 	l, _ := setup(t)
-	j := jadwalkan(t, l, baru("CP-2026-1-01", "IF-101", "09:00", "D01", "D02"))
-	p, err := l.Pindahkan(context.Background(), j.ID, penjadwalan.JadwalUbah{Panel: []string{"D04", "D01"}})
+	j := mustSchedule(t, l, newInput("CP-2026-1-01", "IF-101", "09:00", "D01", "D02"))
+	p, err := l.Move(context.Background(), j.ID, penjadwalan.JadwalUbah{Panel: []string{"D04", "D01"}})
 	if err != nil || fmt.Sprint(p.Panel) != "[D01 D04]" || !p.Mulai.Equal(j.Mulai) || p.KodeRuang != "IF-101" {
 		t.Fatalf("got %+v, %v", p, err)
 	}
 }
 
-func TestPindahkanDitolak(t *testing.T) {
+func TestMoveRejected(t *testing.T) {
 	l, _ := setup(t)
 	ctx := context.Background()
-	a := jadwalkan(t, l, baru("CP-2026-1-01", "IF-101", "09:00", "D01", "D02"))
-	jadwalkan(t, l, baru("CP-2026-1-02", "IF-102", "10:00", "D01", "D04"))
-	c := jadwalkan(t, l, baru("CP-2026-1-03", "IF-102", "11:00", "D01", "D02"))
-	if _, err := l.Batalkan(ctx, c.ID); err != nil {
+	a := mustSchedule(t, l, newInput("CP-2026-1-01", "IF-101", "09:00", "D01", "D02"))
+	mustSchedule(t, l, newInput("CP-2026-1-02", "IF-102", "10:00", "D01", "D04"))
+	c := mustSchedule(t, l, newInput("CP-2026-1-03", "IF-102", "11:00", "D01", "D02"))
+	if _, err := l.Cancel(ctx, c.ID); err != nil {
 		t.Fatal(err)
 	}
 	cases := []struct {
@@ -242,30 +242,30 @@ func TestPindahkanDitolak(t *testing.T) {
 	}{
 		{"kosong", a.ID, penjadwalan.JadwalUbah{}, "VALIDASI_GAGAL"},
 		{"panel kosong", a.ID, penjadwalan.JadwalUbah{Panel: []string{}}, "VALIDASI_GAGAL"},
-		{"menit tidak rata", a.ID, penjadwalan.JadwalUbah{Mulai: ptr(jam("2026-12-14", "09:15"))}, "VALIDASI_GAGAL"},
+		{"menit tidak rata", a.ID, penjadwalan.JadwalUbah{Mulai: ptr(at("2026-12-14", "09:15"))}, "VALIDASI_GAGAL"},
 		{"tanpa pembimbing", a.ID, penjadwalan.JadwalUbah{Panel: []string{"D02", "D04"}}, "VALIDASI_GAGAL"},
-		{"ruang bentrok", a.ID, penjadwalan.JadwalUbah{KodeRuang: ptr("IF-102"), Mulai: ptr(jam("2026-12-14", "10:00"))}, "BENTROK_RUANG"},
-		{"penguji bentrok", a.ID, penjadwalan.JadwalUbah{Mulai: ptr(jam("2026-12-14", "10:00"))}, "BENTROK_PENGUJI"},
+		{"ruang bentrok", a.ID, penjadwalan.JadwalUbah{KodeRuang: ptr("IF-102"), Mulai: ptr(at("2026-12-14", "10:00"))}, "BENTROK_RUANG"},
+		{"penguji bentrok", a.ID, penjadwalan.JadwalUbah{Mulai: ptr(at("2026-12-14", "10:00"))}, "BENTROK_PENGUJI"},
 		{"tidak ada", 999999, penjadwalan.JadwalUbah{KodeRuang: ptr("IF-102")}, "TIDAK_DITEMUKAN"},
 		{"dibatalkan", c.ID, penjadwalan.JadwalUbah{KodeRuang: ptr("IF-101")}, "JADWAL_DIBATALKAN"},
 		{"ruang tidak ada", a.ID, penjadwalan.JadwalUbah{KodeRuang: ptr("X-1")}, "TIDAK_DITEMUKAN"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if _, err := l.Pindahkan(ctx, c.id, c.u); kode(err) != c.want {
+			if _, err := l.Move(ctx, c.id, c.u); errCode(err) != c.want {
 				t.Fatalf("got %v, want %s", err, c.want)
 			}
 		})
 	}
 }
 
-func TestPindahkanGagalTidakMengubah(t *testing.T) {
+func TestFailedMoveLeavesDataUnchanged(t *testing.T) {
 	l, d := setup(t)
-	a := jadwalkan(t, l, baru("CP-2026-1-01", "IF-101", "09:00", "D01", "D02"))
-	jadwalkan(t, l, baru("CP-2026-1-02", "IF-102", "10:00", "D01", "D04"))
+	a := mustSchedule(t, l, newInput("CP-2026-1-01", "IF-101", "09:00", "D01", "D02"))
+	mustSchedule(t, l, newInput("CP-2026-1-02", "IF-102", "10:00", "D01", "D04"))
 	before := snapshot(t, d)
-	_, err := l.Pindahkan(context.Background(), a.ID, penjadwalan.JadwalUbah{Mulai: ptr(jam("2026-12-14", "10:00"))})
-	if e, _ := apperr.As(err); kode(err) != "BENTROK_PENGUJI" || e.Detail["kode_dosen"] != "D01" {
+	_, err := l.Move(context.Background(), a.ID, penjadwalan.JadwalUbah{Mulai: ptr(at("2026-12-14", "10:00"))})
+	if e, _ := apperr.As(err); errCode(err) != "BENTROK_PENGUJI" || e.Detail["kode_dosen"] != "D01" {
 		t.Fatalf("got %v", err)
 	}
 	if after := snapshot(t, d); after != before {

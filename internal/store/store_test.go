@@ -14,7 +14,7 @@ import (
 var _ store.Querier = (*sql.DB)(nil)
 var _ store.Querier = (*sql.Tx)(nil)
 
-func countRuang(t *testing.T, d *sql.DB) int {
+func countRooms(t *testing.T, d *sql.DB) int {
 	t.Helper()
 	var n int
 	if err := d.QueryRow(`SELECT count(*) FROM ruang`).Scan(&n); err != nil {
@@ -23,7 +23,7 @@ func countRuang(t *testing.T, d *sql.DB) int {
 	return n
 }
 
-func insertRuang(tx *sql.Tx, kode string) error {
+func insertRoom(tx *sql.Tx, kode string) error {
 	_, err := tx.Exec(`INSERT INTO ruang (kode, nama) VALUES ($1, 'Ruang')`, kode)
 	return err
 }
@@ -32,16 +32,16 @@ func TestInTx(t *testing.T) {
 	d := testdb.Open(t, "store")
 	ctx := context.Background()
 
-	if err := store.InTx(ctx, d, func(tx *sql.Tx) error { return insertRuang(tx, "R-OK") }); err != nil {
+	if err := store.InTx(ctx, d, func(tx *sql.Tx) error { return insertRoom(tx, "R-OK") }); err != nil {
 		t.Fatal(err)
 	}
-	if n := countRuang(t, d); n != 3 {
+	if n := countRooms(t, d); n != 3 {
 		t.Fatalf("after commit ruang = %d, want 3", n)
 	}
 
 	boom := errors.New("boom")
 	err := store.InTx(ctx, d, func(tx *sql.Tx) error {
-		if err := insertRuang(tx, "R-NO"); err != nil {
+		if err := insertRoom(tx, "R-NO"); err != nil {
 			return err
 		}
 		return boom
@@ -49,7 +49,7 @@ func TestInTx(t *testing.T) {
 	if !errors.Is(err, boom) {
 		t.Fatalf("err = %v, want boom", err)
 	}
-	if n := countRuang(t, d); n != 3 {
+	if n := countRooms(t, d); n != 3 {
 		t.Fatalf("after rollback ruang = %d, want 3", n)
 	}
 }
@@ -57,7 +57,7 @@ func TestInTx(t *testing.T) {
 func TestIsUniqueViolation(t *testing.T) {
 	d := testdb.Open(t, "store_unique")
 	ctx := context.Background()
-	insert := func(tx *sql.Tx) error { return insertRuang(tx, "R-DUP") }
+	insert := func(tx *sql.Tx) error { return insertRoom(tx, "R-DUP") }
 
 	if err := store.InTx(ctx, d, insert); err != nil {
 		t.Fatal(err)

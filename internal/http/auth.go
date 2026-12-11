@@ -112,7 +112,7 @@ func (s *Server) authenticate(h http.HandlerFunc, blockMustChange bool, roles []
 			writeError(w, r, invalidToken())
 			return
 		}
-		a, err := store.GetAkun(r.Context(), s.db, u.Identitas)
+		a, err := store.GetAccount(r.Context(), s.db, u.Identitas)
 		if errors.Is(err, sql.ErrNoRows) {
 			writeError(w, r, invalidToken())
 			return

@@ -10,7 +10,7 @@ import (
 	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/testdb"
 )
 
-func seedAkun(t *testing.T, d *sql.DB) {
+func seedAccount(t *testing.T, d *sql.DB) {
 	t.Helper()
 	_, err := d.Exec(`INSERT INTO akun (identitas, peran, nama, email, hash_sandi) VALUES
 		('D01', 'dosen', 'Dosen Satu', 'd1@contoh.test', 'h'),
@@ -22,14 +22,14 @@ func seedAkun(t *testing.T, d *sql.DB) {
 	}
 }
 
-func saveKelompok(t *testing.T, d *sql.DB, k store.KelompokRecord, replace bool) string {
+func saveGroup(t *testing.T, d *sql.DB, k store.KelompokRecord, replace bool) string {
 	t.Helper()
 	tx, err := d.Begin()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	reason, err := store.SaveKelompok(context.Background(), tx, k, replace)
+	reason, err := store.SaveGroup(context.Background(), tx, k, replace)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,23 +43,23 @@ func saveKelompok(t *testing.T, d *sql.DB, k store.KelompokRecord, replace bool)
 
 func listAll(t *testing.T, d *sql.DB) []store.KelompokRecord {
 	t.Helper()
-	list, _, err := store.ListKelompok(context.Background(), d, 1, 100)
+	list, _, err := store.ListGroups(context.Background(), d, 1, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return list
 }
 
-func TestSaveKelompokReplacesAnggota(t *testing.T) {
+func TestSaveGroupReplacesMembers(t *testing.T) {
 	d := testdb.Open(t, "store_kelompok")
-	seedAkun(t, d)
+	seedAccount(t, d)
 	k := store.KelompokRecord{KodeKelompok: "CP-2026-1-07", Nama: "Tujuh", Pembimbing: "D01", Anggota: []string{"5025231001", "5025231002"}}
-	if r := saveKelompok(t, d, k, true); r != "" {
+	if r := saveGroup(t, d, k, true); r != "" {
 		t.Fatal(r)
 	}
 
 	k.Nama, k.Anggota = "Tujuh Baru", []string{"5025231002", "5025231003"}
-	if r := saveKelompok(t, d, k, true); r != "" {
+	if r := saveGroup(t, d, k, true); r != "" {
 		t.Fatal(r)
 	}
 	if got := listAll(t, d); !reflect.DeepEqual(got, []store.KelompokRecord{k}) {
@@ -67,7 +67,7 @@ func TestSaveKelompokReplacesAnggota(t *testing.T) {
 	}
 
 	k.Nama = "Tanpa Kolom Anggota"
-	if r := saveKelompok(t, d, store.KelompokRecord{KodeKelompok: k.KodeKelompok, Nama: k.Nama, Pembimbing: "D01"}, false); r != "" {
+	if r := saveGroup(t, d, store.KelompokRecord{KodeKelompok: k.KodeKelompok, Nama: k.Nama, Pembimbing: "D01"}, false); r != "" {
 		t.Fatal(r)
 	}
 	if got := listAll(t, d); !reflect.DeepEqual(got, []store.KelompokRecord{k}) {
@@ -75,10 +75,10 @@ func TestSaveKelompokReplacesAnggota(t *testing.T) {
 	}
 }
 
-func TestSaveKelompokRejects(t *testing.T) {
+func TestSaveGroupRejects(t *testing.T) {
 	d := testdb.Open(t, "store_kelompok_tolak")
-	seedAkun(t, d)
-	if r := saveKelompok(t, d, store.KelompokRecord{KodeKelompok: "CP-2026-1-01", Nama: "Satu", Pembimbing: "D01", Anggota: []string{"5025231001"}}, true); r != "" {
+	seedAccount(t, d)
+	if r := saveGroup(t, d, store.KelompokRecord{KodeKelompok: "CP-2026-1-01", Nama: "Satu", Pembimbing: "D01", Anggota: []string{"5025231001"}}, true); r != "" {
 		t.Fatal(r)
 	}
 
@@ -94,7 +94,7 @@ func TestSaveKelompokRejects(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			if r := saveKelompok(t, d, c.k, true); r != c.reason {
+			if r := saveGroup(t, d, c.k, true); r != c.reason {
 				t.Fatalf("reason = %q, want %q", r, c.reason)
 			}
 		})
@@ -104,16 +104,16 @@ func TestSaveKelompokRejects(t *testing.T) {
 	}
 }
 
-func TestListKelompokPaging(t *testing.T) {
+func TestListGroupsPaging(t *testing.T) {
 	d := testdb.Open(t, "store_kelompok_halaman")
-	seedAkun(t, d)
+	seedAccount(t, d)
 	for _, kode := range []string{"CP-2026-1-03", "CP-2026-1-01", "CP-2026-1-02"} {
-		if r := saveKelompok(t, d, store.KelompokRecord{KodeKelompok: kode, Nama: kode, Pembimbing: "D01"}, false); r != "" {
+		if r := saveGroup(t, d, store.KelompokRecord{KodeKelompok: kode, Nama: kode, Pembimbing: "D01"}, false); r != "" {
 			t.Fatal(r)
 		}
 	}
 
-	list, total, err := store.ListKelompok(context.Background(), d, 2, 2)
+	list, total, err := store.ListGroups(context.Background(), d, 2, 2)
 	if err != nil {
 		t.Fatal(err)
 	}

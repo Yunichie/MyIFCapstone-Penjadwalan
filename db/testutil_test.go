@@ -67,7 +67,7 @@ func slot(mulai, selesai string) string {
 	return "[2026-12-14 " + mulai + "+07, 2026-12-14 " + selesai + "+07)"
 }
 
-func insertJadwal(d *sql.DB, kelompok, jenis, ruang, rentang string, dosen ...string) error {
+func insertSchedule(d *sql.DB, kelompok, jenis, ruang, rentang string, dosen ...string) error {
 	tx, err := d.Begin()
 	if err != nil {
 		return err

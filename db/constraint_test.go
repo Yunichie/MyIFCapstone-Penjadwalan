@@ -18,48 +18,48 @@ func must(t *testing.T, err error) {
 	}
 }
 
-func TestBentrokRuang(t *testing.T) {
+func TestRoomClash(t *testing.T) {
 	d := migratedDB(t)
-	must(t, insertJadwal(d, g1, "proposal", "IF-101", slot("09:00", "10:00")))
-	expectErr(t, insertJadwal(d, g2, "proposal", "IF-101", slot("09:30", "10:30")), "23P01", "jadwal_bentrok_ruang")
+	must(t, insertSchedule(d, g1, "proposal", "IF-101", slot("09:00", "10:00")))
+	expectErr(t, insertSchedule(d, g2, "proposal", "IF-101", slot("09:30", "10:30")), "23P01", "jadwal_bentrok_ruang")
 }
 
-func TestRuangBersebelahanBoleh(t *testing.T) {
+func TestAdjacentSlotsAllowed(t *testing.T) {
 	d := migratedDB(t)
-	must(t, insertJadwal(d, g1, "proposal", "IF-101", slot("09:00", "09:30")))
-	must(t, insertJadwal(d, g2, "proposal", "IF-101", slot("09:30", "10:00")))
+	must(t, insertSchedule(d, g1, "proposal", "IF-101", slot("09:00", "09:30")))
+	must(t, insertSchedule(d, g2, "proposal", "IF-101", slot("09:30", "10:00")))
 }
 
-func TestJadwalDibatalkanMembebaskanRuang(t *testing.T) {
+func TestCancelledScheduleFreesRoom(t *testing.T) {
 	d := migratedDB(t)
-	must(t, insertJadwal(d, g1, "proposal", "IF-101", slot("09:00", "10:00")))
+	must(t, insertSchedule(d, g1, "proposal", "IF-101", slot("09:00", "10:00")))
 	_, err := d.Exec(`UPDATE jadwal SET status = 'dibatalkan'`)
 	must(t, err)
-	must(t, insertJadwal(d, g2, "proposal", "IF-101", slot("09:00", "10:00")))
+	must(t, insertSchedule(d, g2, "proposal", "IF-101", slot("09:00", "10:00")))
 }
 
-func TestBentrokPenguji(t *testing.T) {
+func TestExaminerClash(t *testing.T) {
 	d := migratedDB(t)
-	must(t, insertJadwal(d, g1, "proposal", "IF-101", slot("09:00", "10:00"), "D01"))
-	expectErr(t, insertJadwal(d, g2, "proposal", "IF-102", slot("09:30", "10:30"), "D01"), "23P01", "panel_bentrok_penguji")
+	must(t, insertSchedule(d, g1, "proposal", "IF-101", slot("09:00", "10:00"), "D01"))
+	expectErr(t, insertSchedule(d, g2, "proposal", "IF-102", slot("09:30", "10:30"), "D01"), "23P01", "panel_bentrok_penguji")
 }
 
-func TestBatalMenjalarKePanel(t *testing.T) {
+func TestCancelCascadesToPanel(t *testing.T) {
 	d := migratedDB(t)
-	must(t, insertJadwal(d, g1, "proposal", "IF-101", slot("09:00", "10:00"), "D01"))
+	must(t, insertSchedule(d, g1, "proposal", "IF-101", slot("09:00", "10:00"), "D01"))
 	_, err := d.Exec(`UPDATE jadwal SET status = 'dibatalkan'`)
 	must(t, err)
 
 	if n := count(t, d, `SELECT count(*) FROM panel_jadwal WHERE status = 'dibatalkan'`); n != 1 {
 		t.Fatalf("panel dibatalkan = %d, want 1", n)
 	}
-	must(t, insertJadwal(d, g2, "proposal", "IF-102", slot("09:00", "10:00"), "D01"))
+	must(t, insertSchedule(d, g2, "proposal", "IF-102", slot("09:00", "10:00"), "D01"))
 }
 
-func TestPindahKePengujiSibuk(t *testing.T) {
+func TestMoveToBusyExaminer(t *testing.T) {
 	d := migratedDB(t)
-	must(t, insertJadwal(d, g1, "proposal", "IF-101", slot("09:00", "10:00"), "D01"))
-	must(t, insertJadwal(d, g2, "proposal", "IF-102", slot("10:00", "11:00"), "D01"))
+	must(t, insertSchedule(d, g1, "proposal", "IF-101", slot("09:00", "10:00"), "D01"))
+	must(t, insertSchedule(d, g2, "proposal", "IF-102", slot("10:00", "11:00"), "D01"))
 
 	_, err := d.Exec(`UPDATE jadwal SET rentang = $1 WHERE kode_kelompok = $2`, slot("10:00", "11:00"), g1)
 	expectErr(t, err, "23P01", "panel_bentrok_penguji")
@@ -69,21 +69,21 @@ func TestPindahKePengujiSibuk(t *testing.T) {
 	}
 }
 
-func TestSatuJadwalPerJenis(t *testing.T) {
+func TestOneSchedulePerType(t *testing.T) {
 	d := migratedDB(t)
-	must(t, insertJadwal(d, g1, "proposal", "IF-101", slot("09:00", "10:00")))
-	expectErr(t, insertJadwal(d, g1, "proposal", "IF-102", slot("13:00", "14:00")), "23505", "jadwal_satu_per_jenis")
-	must(t, insertJadwal(d, g1, "akhir", "IF-102", slot("13:00", "14:00")))
+	must(t, insertSchedule(d, g1, "proposal", "IF-101", slot("09:00", "10:00")))
+	expectErr(t, insertSchedule(d, g1, "proposal", "IF-102", slot("13:00", "14:00")), "23505", "jadwal_satu_per_jenis")
+	must(t, insertSchedule(d, g1, "akhir", "IF-102", slot("13:00", "14:00")))
 }
 
-func TestPanelRentangHarusSamaDenganJadwal(t *testing.T) {
+func TestPanelRangeMustMatchSchedule(t *testing.T) {
 	d := migratedDB(t)
-	must(t, insertJadwal(d, g1, "proposal", "IF-101", slot("09:00", "10:00")))
+	must(t, insertSchedule(d, g1, "proposal", "IF-101", slot("09:00", "10:00")))
 	_, err := d.Exec(`INSERT INTO panel_jadwal (jadwal_id, kode_dosen, rentang, status) SELECT id, 'D01', $1, status FROM jadwal`, slot("13:00", "14:00"))
 	expectErr(t, err, "23503", "")
 }
 
-func TestKetersediaanTumpangDitolak(t *testing.T) {
+func TestOverlappingAvailabilityRejected(t *testing.T) {
 	d := migratedDB(t)
 	q := `INSERT INTO ketersediaan_dosen (kode_dosen, jenis, rentang) VALUES ('D01', 'proposal', $1)`
 	_, err := d.Exec(q, slot("09:00", "10:00"))
@@ -92,7 +92,7 @@ func TestKetersediaanTumpangDitolak(t *testing.T) {
 	expectErr(t, err, "23P01", "ketersediaan_dosen_tumpang")
 }
 
-func TestFormatDitolak(t *testing.T) {
+func TestInvalidFormatRejected(t *testing.T) {
 	d := migratedDB(t)
 	cases := map[string]string{
 		"nrp 9 digit":         `INSERT INTO akun (identitas, peran, nama, email, hash_sandi) VALUES ('123456789', 'mahasiswa', 'A', 'a@contoh.test', 'x')`,
@@ -109,7 +109,7 @@ func TestFormatDitolak(t *testing.T) {
 	}
 }
 
-func TestBentrokRuangKonkuren(t *testing.T) {
+func TestConcurrentRoomClashInsert(t *testing.T) {
 	d := migratedDB(t)
 	const n = 50
 
@@ -126,7 +126,7 @@ func TestBentrokRuangKonkuren(t *testing.T) {
 				defer wg.Done()
 				<-start
 				kelompok := fmt.Sprintf("CP-2026-1-%02d", i+1)
-				errs[i] = insertJadwal(d, kelompok, "proposal", "IF-101", slot("09:00", "10:00"))
+				errs[i] = insertSchedule(d, kelompok, "proposal", "IF-101", slot("09:00", "10:00"))
 			}()
 		}
 		close(start)

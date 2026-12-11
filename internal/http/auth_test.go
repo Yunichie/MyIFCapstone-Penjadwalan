@@ -50,7 +50,7 @@ func detailOf(t *testing.T, body []byte) map[string]any {
 
 func TestLoginSuccess(t *testing.T) {
 	s, d := newTestServer(t)
-	createAkun(t, d, "D01", "dosen", true)
+	createAccount(t, d, "D01", "dosen", true)
 	code, b := login(t, s.Handler(), "D01", testPassword)
 	if code != 200 || b.Token == "" || b.Peran != "dosen" || !b.WajibGantiSandi {
 		t.Fatalf("got %d %+v", code, b)
@@ -62,7 +62,7 @@ func TestLoginSuccess(t *testing.T) {
 
 func TestLoginFailureBodiesIdentical(t *testing.T) {
 	s, d := newTestServer(t)
-	createAkun(t, d, "D01", "dosen", false)
+	createAccount(t, d, "D01", "dosen", false)
 	h := s.Handler()
 	wrong := call(t, h, "POST", "/api/v1/auth/masuk", "", map[string]string{"identitas": "D01", "kata_sandi": "salah-123"})
 	unknown := call(t, h, "POST", "/api/v1/auth/masuk", "", map[string]string{"identitas": "D99", "kata_sandi": "salah-123"})
@@ -73,7 +73,7 @@ func TestLoginFailureBodiesIdentical(t *testing.T) {
 
 func TestLoginTooManyAttempts(t *testing.T) {
 	s, d := newTestServer(t)
-	createAkun(t, d, "D01", "dosen", false)
+	createAccount(t, d, "D01", "dosen", false)
 	h := s.Handler()
 	for i := range 5 {
 		if code, _ := login(t, h, "D01", "salah-123"); code != 401 {
@@ -91,7 +91,7 @@ func TestLoginTooManyAttempts(t *testing.T) {
 
 func TestLoginIgnoresForwardedFor(t *testing.T) {
 	s, d := newTestServer(t)
-	createAkun(t, d, "D01", "dosen", false)
+	createAccount(t, d, "D01", "dosen", false)
 	h := s.Handler()
 	for i := range 6 {
 		req := newJSONRequest(t, "POST", "/api/v1/auth/masuk", map[string]string{"identitas": "D01", "kata_sandi": "salah-123"})
@@ -123,7 +123,7 @@ func TestLoginUnknownField(t *testing.T) {
 
 func TestMustChangePasswordBlocked(t *testing.T) {
 	s, d := newTestServer(t)
-	createAkun(t, d, "D01", "dosen", true)
+	createAccount(t, d, "D01", "dosen", true)
 	h := withProbe(s)
 	_, b := login(t, h, "D01", testPassword)
 	w := call(t, h, "GET", "/api/v1/_uji", b.Token, nil)
@@ -134,7 +134,7 @@ func TestMustChangePasswordBlocked(t *testing.T) {
 
 func TestChangePasswordThenAccess(t *testing.T) {
 	s, d := newTestServer(t)
-	createAkun(t, d, "D01", "dosen", true)
+	createAccount(t, d, "D01", "dosen", true)
 	h := withProbe(s)
 	_, b := login(t, h, "D01", testPassword)
 

@@ -20,13 +20,13 @@ type RuangPatch struct {
 
 const ruangColumns = `kode, nama, kapasitas, aktif`
 
-func scanRuang(row interface{ Scan(...any) error }) (RuangRecord, error) {
+func scanRoom(row interface{ Scan(...any) error }) (RuangRecord, error) {
 	var r RuangRecord
 	err := row.Scan(&r.Kode, &r.Nama, &r.Kapasitas, &r.Aktif)
 	return r, err
 }
 
-func ListRuang(ctx context.Context, q Querier, aktif *bool) ([]RuangRecord, error) {
+func ListRooms(ctx context.Context, q Querier, aktif *bool) ([]RuangRecord, error) {
 	rows, err := q.QueryContext(ctx,
 		`SELECT `+ruangColumns+` FROM ruang WHERE $1::boolean IS NULL OR aktif = $1 ORDER BY kode`, aktif)
 	if err != nil {
@@ -35,7 +35,7 @@ func ListRuang(ctx context.Context, q Querier, aktif *bool) ([]RuangRecord, erro
 	defer rows.Close()
 	list := []RuangRecord{}
 	for rows.Next() {
-		r, err := scanRuang(rows)
+		r, err := scanRoom(rows)
 		if err != nil {
 			return nil, err
 		}
@@ -44,21 +44,21 @@ func ListRuang(ctx context.Context, q Querier, aktif *bool) ([]RuangRecord, erro
 	return list, rows.Err()
 }
 
-// GetRuang returns sql.ErrNoRows when the room does not exist.
-func GetRuang(ctx context.Context, q Querier, kode string) (RuangRecord, error) {
-	return scanRuang(q.QueryRowContext(ctx, `SELECT `+ruangColumns+` FROM ruang WHERE kode = $1`, kode))
+// GetRoom returns sql.ErrNoRows when the room does not exist.
+func GetRoom(ctx context.Context, q Querier, kode string) (RuangRecord, error) {
+	return scanRoom(q.QueryRowContext(ctx, `SELECT `+ruangColumns+` FROM ruang WHERE kode = $1`, kode))
 }
 
-// CreateRuang fails with a unique violation (see IsUniqueViolation) when kode is taken.
-func CreateRuang(ctx context.Context, q Querier, r RuangRecord) error {
+// CreateRoom fails with a unique violation (see IsUniqueViolation) when kode is taken.
+func CreateRoom(ctx context.Context, q Querier, r RuangRecord) error {
 	_, err := q.ExecContext(ctx,
 		`INSERT INTO ruang (kode, nama, kapasitas, aktif) VALUES ($1, $2, $3, $4)`, r.Kode, r.Nama, r.Kapasitas, r.Aktif)
 	return err
 }
 
-// UpdateRuang returns sql.ErrNoRows when the room does not exist.
-func UpdateRuang(ctx context.Context, q Querier, kode string, p RuangPatch) (RuangRecord, error) {
-	return scanRuang(q.QueryRowContext(ctx,
+// UpdateRoom returns sql.ErrNoRows when the room does not exist.
+func UpdateRoom(ctx context.Context, q Querier, kode string, p RuangPatch) (RuangRecord, error) {
+	return scanRoom(q.QueryRowContext(ctx,
 		`UPDATE ruang SET
 		   nama = COALESCE($2::text, nama),
 		   kapasitas = CASE WHEN $3::boolean THEN $4::int ELSE kapasitas END,
