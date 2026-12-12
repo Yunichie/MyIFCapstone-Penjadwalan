@@ -188,6 +188,80 @@ paths:
         '403': { $ref: '#/components/responses/Dilarang' }
         '422': { $ref: '#/components/responses/ValidasiGagal' }
 
+  /api/v1/kelompok/saya/ketersediaan/{jenis}:
+    parameters:
+      - $ref: '#/components/parameters/JenisPath'
+    get:
+      tags: [ketersediaan]
+      summary: Waktu hadir kelompok milik mahasiswa yang sedang masuk (mahasiswa; M6-13)
+      operationId: ketersediaanKelompokSaya
+      responses:
+        '200':
+          description: Blok waktu hadir kelompok sendiri
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KetersediaanKelompok' }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '403': { $ref: '#/components/responses/Dilarang' }
+        '404': { $ref: '#/components/responses/TidakDitemukan' }
+    put:
+      tags: [ketersediaan]
+      summary: Mengganti seluruh blok waktu hadir kelompok sendiri untuk satu jenis sidang (mahasiswa; M6-13)
+      description: |
+        Atomik: seluruh blok lama diganti dengan blok baru dalam satu transaksi. Blok yang
+        bersinggungan atau beririsan digabung. Daftar kosong berarti kelompok selalu tersedia.
+        Ditolak bila menghapus waktu yang sudah dipakai jadwal terjadwal kelompok itu
+        (409 KETERSEDIAAN_DIPAKAI).
+      operationId: gantiKetersediaanKelompokSaya
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/KetersediaanGanti' }
+      responses:
+        '200':
+          description: Waktu hadir kelompok setelah diganti
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KetersediaanKelompok' }
+        '400': { $ref: '#/components/responses/PermintaanRusak' }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '403': { $ref: '#/components/responses/Dilarang' }
+        '404': { $ref: '#/components/responses/TidakDitemukan' }
+        '409':
+          description: KETERSEDIAAN_DIPAKAI
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+              example:
+                error:
+                  kode: KETERSEDIAAN_DIPAKAI
+                  pesan: Waktu yang dihapus sudah dipakai jadwal sidang
+                  detail: { jadwal_id: 12 }
+        '422': { $ref: '#/components/responses/ValidasiGagal' }
+
+  /api/v1/kelompok/{kode}/ketersediaan:
+    get:
+      tags: [ketersediaan]
+      summary: Waktu hadir kelompok tertentu (koordinator; M6-13)
+      operationId: ketersediaanKelompok
+      parameters:
+        - name: kode
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/KodeKelompok' }
+        - $ref: '#/components/parameters/JenisWajib'
+      responses:
+        '200':
+          description: Blok waktu hadir kelompok
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KetersediaanKelompok' }
+        '401': { $ref: '#/components/responses/TidakTerautentikasi' }
+        '403': { $ref: '#/components/responses/Dilarang' }
+        '404': { $ref: '#/components/responses/TidakDitemukan' }
+        '422': { $ref: '#/components/responses/ValidasiGagal' }
+
   /api/v1/ruang:
     get:
       tags: [ruang]
@@ -988,6 +1062,15 @@ components:
       required: [kode_ruang, blok]
       properties:
         kode_ruang: { type: string }
+        blok:
+          type: array
+          items: { $ref: '#/components/schemas/BlokWaktu' }
+    KetersediaanKelompok:
+      type: object
+      required: [kode_kelompok, jenis, blok]
+      properties:
+        kode_kelompok: { $ref: '#/components/schemas/KodeKelompok' }
+        jenis: { $ref: '#/components/schemas/KodeJenis' }
         blok:
           type: array
           items: { $ref: '#/components/schemas/BlokWaktu' }
