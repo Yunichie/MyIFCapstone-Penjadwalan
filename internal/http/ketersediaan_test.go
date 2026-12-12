@@ -311,3 +311,146 @@ func TestRoomAvailabilityRoles(t *testing.T) {
 		}
 	}
 }
+
+func memberToken(t *testing.T, s *Server, d *sql.DB) string {
+	t.Helper()
+	createAccount(t, d, "D01", "dosen", false)
+	tok := tokenFor(t, s, "5025231009", "mahasiswa")
+	_, err := d.Exec(`INSERT INTO kelompok (kode_kelompok, nama, pembimbing) VALUES ('CP-2026-1-01', 'Satu', 'D01');
+		INSERT INTO anggota_kelompok (kode_kelompok, nrp) VALUES ('CP-2026-1-01', '5025231009')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tok
+}
+
+func putGroupBlocks(t *testing.T, s *Server, tok string, blocks ...blokJSON) *httptest.ResponseRecorder {
+	t.Helper()
+	if blocks == nil {
+		blocks = []blokJSON{}
+	}
+	return call(t, s.Handler(), "PUT", "/api/v1/kelompok/saya/ketersediaan/proposal", tok, map[string]any{"blok": blocks})
+}
+
+func getGroupBlocks(t *testing.T, s *Server, tok, path string) []blokJSON {
+	t.Helper()
+	w := call(t, s.Handler(), "GET", path, tok, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("GET %s status %d: %s", path, w.Code, w.Body.String())
+	}
+	var b struct {
+		KodeKelompok string     `json:"kode_kelompok"`
+		Jenis        string     `json:"jenis"`
+		Blok         []blokJSON `json:"blok"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &b); err != nil || b.KodeKelompok != "CP-2026-1-01" || b.Jenis != "proposal" || b.Blok == nil {
+		t.Fatalf("body %s: %v", w.Body.String(), err)
+	}
+	return b.Blok
+}
+
+const myGroupPath = "/api/v1/kelompok/saya/ketersediaan/proposal"
+
+func TestMyGroupAvailabilityRoundTrip(t *testing.T) {
+	s, d := newTestServer(t)
+	tok := memberToken(t, s, d)
+
+	if w := putGroupBlocks(t, s, tok, blok14("08:00", "10:00"), blok14("10:00", "12:00")); w.Code != http.StatusOK {
+		t.Fatalf("PUT status %d: %s", w.Code, w.Body.String())
+	}
+	expectBlocks(t, getGroupBlocks(t, s, tok, myGroupPath), blok14("08:00", "12:00"))
+}
+
+func TestMyGroupAvailabilityNoGroup(t *testing.T) {
+	s, _ := newTestServer(t)
+	tok := tokenFor(t, s, "5025231009", "mahasiswa")
+
+	for _, w := range []*httptest.ResponseRecorder{
+		call(t, s.Handler(), "GET", myGroupPath, tok, nil),
+		putGroupBlocks(t, s, tok),
+	} {
+		if w.Code != http.StatusForbidden || errorCode(t, w) != "DILARANG" {
+			t.Errorf("status %d: %s", w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestMyGroupAvailabilityValidation(t *testing.T) {
+	s, d := newTestServer(t)
+	tok := memberToken(t, s, d)
+
+	if w := putGroupBlocks(t, s, tok, blok14("06:00", "08:00")); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("outside work hours: status %d: %s", w.Code, w.Body.String())
+	}
+	if w := call(t, s.Handler(), "PUT", myGroupPath, tok, `{}`); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), `"blok":"wajib diisi"`) {
+		t.Errorf("missing blok: status %d: %s", w.Code, w.Body.String())
+	}
+	for _, method := range []string{"GET", "PUT"} {
+		if w := call(t, s.Handler(), method, "/api/v1/kelompok/saya/ketersediaan/xyz", tok, map[string]any{"blok": []blokJSON{}}); w.Code != http.StatusNotFound {
+			t.Errorf("%s unknown jenis: status %d", method, w.Code)
+		}
+	}
+	expectBlocks(t, getGroupBlocks(t, s, tok, myGroupPath))
+}
+
+func TestMyGroupAvailabilityInUse(t *testing.T) {
+	s, d := newTestServer(t)
+	tok := memberToken(t, s, d)
+	putGroupBlocks(t, s, tok, blok14("08:00", "12:00"))
+	id := scheduleWithPanel(t, d, "09:00", "10:00", "terjadwal", "D01")
+
+	w := putGroupBlocks(t, s, tok, blok14("10:00", "12:00"))
+	if w.Code != http.StatusConflict || errorCode(t, w) != "KETERSEDIAAN_DIPAKAI" || !strings.Contains(w.Body.String(), `"jadwal_id":`+strconv.FormatInt(id, 10)) {
+		t.Fatalf("status %d: %s", w.Code, w.Body.String())
+	}
+	expectBlocks(t, getGroupBlocks(t, s, tok, myGroupPath), blok14("08:00", "12:00"))
+
+	if w := putGroupBlocks(t, s, tok); w.Code != http.StatusOK {
+		t.Fatalf("clearing: status %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestGroupAvailabilityForCoordinator(t *testing.T) {
+	s, d := newTestServer(t)
+	putGroupBlocks(t, s, memberToken(t, s, d), blok14("08:00", "12:00"))
+	koor := tokenFor(t, s, "KOOR1", "koordinator")
+
+	expectBlocks(t, getGroupBlocks(t, s, koor, "/api/v1/kelompok/CP-2026-1-01/ketersediaan?jenis=proposal"), blok14("08:00", "12:00"))
+	if w := call(t, s.Handler(), "GET", "/api/v1/kelompok/CP-2026-1-01/ketersediaan?jenis=x", koor, nil); w.Code != http.StatusUnprocessableEntity {
+		t.Errorf("bad jenis: status %d", w.Code)
+	}
+	if w := call(t, s.Handler(), "GET", "/api/v1/kelompok/CP-2026-1-99/ketersediaan?jenis=proposal", koor, nil); w.Code != http.StatusNotFound {
+		t.Errorf("unknown group: status %d", w.Code)
+	}
+}
+
+func TestGroupAvailabilityRoles(t *testing.T) {
+	s, d := newTestServer(t)
+	toks := map[string]string{
+		"mahasiswa":   memberToken(t, s, d),
+		"dosen":       tokenFor(t, s, "D09", "dosen"),
+		"mitra":       tokenFor(t, s, "MTR-009", "mitra"),
+		"koordinator": tokenFor(t, s, "KOOR1", "koordinator"),
+	}
+	routes := []struct {
+		method, path string
+		body         any
+		allowed      string
+	}{
+		{"GET", myGroupPath, nil, "mahasiswa"},
+		{"PUT", myGroupPath, map[string]any{"blok": []blokJSON{}}, "mahasiswa"},
+		{"GET", "/api/v1/kelompok/CP-2026-1-01/ketersediaan?jenis=proposal", nil, "koordinator"},
+	}
+	for peran, tok := range toks {
+		for _, rt := range routes {
+			w := call(t, s.Handler(), rt.method, rt.path, tok, rt.body)
+			want := http.StatusForbidden
+			if peran == rt.allowed {
+				want = http.StatusOK
+			}
+			if w.Code != want {
+				t.Errorf("%s %s %s: status %d, want %d", peran, rt.method, rt.path, w.Code, want)
+			}
+		}
+	}
+}
