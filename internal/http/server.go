@@ -67,6 +67,7 @@ func New(db *sql.DB, cfg config.Config, now clock.Source) *Server {
 	s.handle("POST /api/v1/jadwal/{id}/batal", s.requireAuth(s.cancelSchedule, "koordinator"))
 	s.handle("GET /api/v1/jadwal/saya", s.requireAuth(s.mySchedules, "mahasiswa", "dosen"))
 	s.handle("GET /api/v1/jadwal", s.requireAuth(s.listSchedules, "koordinator"))
+	s.handle("GET /api/v1/kelompok/belum-terjadwal", s.requireAuth(s.unscheduledGroups, "koordinator"))
 	return s
 }
 
