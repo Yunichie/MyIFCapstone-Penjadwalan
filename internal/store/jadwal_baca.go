@@ -87,3 +87,36 @@ ORDER BY lower(j.rentang), j.id`, jenis)
 	}
 	return scanSchedules(rows)
 }
+
+// FilterJadwal holds the optional filters of GET /jadwal; zero values mean
+type FilterJadwal struct {
+	Jenis     string
+	KodeRuang string
+	Status    string
+	Dari      sql.NullTime
+	Sampai    sql.NullTime
+}
+
+const saringJadwal = `
+WHERE ($1::text = '' OR j.jenis = $1::text)
+  AND ($2::text = '' OR j.kode_ruang = $2::text)
+  AND ($3::text = '' OR j.status = $3::text)
+  AND ($4::timestamptz IS NULL OR lower(j.rentang) >= $4::timestamptz)
+  AND ($5::timestamptz IS NULL OR lower(j.rentang) < $5::timestamptz)`
+
+// ListSchedules returns one page of the coordinator calendar, ordered by mulai, kode_ruang, and the total number of matching rows.
+func ListSchedules(ctx context.Context, q Querier, f FilterJadwal, page, perPage int) ([]BarisJadwal, int, error) {
+	args := []any{f.Jenis, f.KodeRuang, f.Status, f.Dari, f.Sampai}
+	var total int
+	if err := q.QueryRowContext(ctx, `SELECT count(*) FROM jadwal j`+saringJadwal, args...).Scan(&total); err != nil {
+		return nil, 0, err
+	}
+	rows, err := q.QueryContext(ctx, kolomJadwal+saringJadwal+`
+ORDER BY lower(j.rentang), j.kode_ruang, j.id
+LIMIT $6 OFFSET $7`, append(args, perPage, (page-1)*perPage)...)
+	if err != nil {
+		return nil, 0, err
+	}
+	list, err := scanSchedules(rows)
+	return list, total, err
+}

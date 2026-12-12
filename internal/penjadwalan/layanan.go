@@ -300,3 +300,11 @@ func (l Layanan) Move(ctx context.Context, id int64, u JadwalUbah) (Jadwal, erro
 	}
 	return j, nil
 }
+
+func FromRows(rows []store.BarisJadwal) []Jadwal {
+	out := make([]Jadwal, len(rows))
+	for i, b := range rows {
+		out[i] = fromRow(b)
+	}
+	return out
+}

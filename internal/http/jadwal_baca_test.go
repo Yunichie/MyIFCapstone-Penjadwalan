@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -139,4 +140,70 @@ func TestMySchedulesHTTP(t *testing.T) {
 			t.Fatalf("body = %s", w.Body.String())
 		}
 	})
+}
+
+func TestListSchedulesHTTP(t *testing.T) {
+	s, d := newTestServer(t)
+	createAccount(t, d, "D01", "dosen", false)
+	createAccount(t, d, "D04", "dosen", false)
+	id := scheduleWithPanel(t, d, "09:00", "09:30", "terjadwal", "D04", "D01")
+	tok := tokenFor(t, s, "KOOR1", "koordinator")
+
+	w := call(t, s.Handler(), "GET", "/api/v1/jadwal?jenis=proposal&tanggal=2026-12-14&kode_ruang=IF-101", tok, nil)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", w.Code, w.Body.String())
+	}
+	want := `{"data":[{"id":` + strconv.FormatInt(id, 10) + `,"kode_kelompok":"CP-2026-1-01","nama_kelompok":"Satu","jenis":"proposal","kode_ruang":"IF-101",` +
+		`"mulai":"2026-12-14T09:00:00+07:00","selesai":"2026-12-14T09:30:00+07:00","panel":["D01","D04"],"status":"terjadwal",`
+	if !strings.HasPrefix(w.Body.String(), want) || !strings.HasSuffix(strings.TrimSpace(w.Body.String()), `],"halaman":1,"per_halaman":20,"total":1}`) {
+		t.Fatalf("body = %s", w.Body.String())
+	}
+
+	for _, path := range []string{
+		"/api/v1/jadwal?tanggal=2026-12-15",
+		"/api/v1/jadwal?kode_ruang=IF-102",
+		"/api/v1/jadwal?jenis=akhir",
+		"/api/v1/jadwal?status=dibatalkan",
+	} {
+		w := call(t, s.Handler(), "GET", path, tok, nil)
+		if w.Code != http.StatusOK || !strings.HasPrefix(w.Body.String(), `{"data":[],`) {
+			t.Errorf("%s: status %d: %s", path, w.Code, w.Body.String())
+		}
+	}
+}
+
+func TestListSchedulesHTTPValidation(t *testing.T) {
+	s, _ := newTestServer(t)
+	tok := tokenFor(t, s, "KOOR1", "koordinator")
+
+	w := call(t, s.Handler(), "GET", "/api/v1/jadwal?jenis=semifinal&status=batal&tanggal=14-12-2026&halaman=0&per_halaman=101", tok, nil)
+	if w.Code != http.StatusUnprocessableEntity || errorCode(t, w) != "VALIDASI_GAGAL" {
+		t.Fatalf("status %d: %s", w.Code, w.Body.String())
+	}
+	var b struct {
+		Error struct {
+			Detail map[string]string `json:"detail"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &b); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"jenis", "status", "tanggal", "halaman", "per_halaman"} {
+		if b.Error.Detail[f] == "" {
+			t.Errorf("detail.%s missing: %s", f, w.Body.String())
+		}
+	}
+}
+
+func TestListSchedulesHTTPRoles(t *testing.T) {
+	s, _ := newTestServer(t)
+	for peran, id := range map[string]string{"mahasiswa": "5025231009", "dosen": "D09", "mitra": "MTR-009"} {
+		w := call(t, s.Handler(), "GET", "/api/v1/jadwal", tokenFor(t, s, id, peran), nil)
+		if w.Code != http.StatusForbidden {
+			t.Errorf("%s: status %d", peran, w.Code)
+		}
+	}
+	if w := call(t, s.Handler(), "GET", "/api/v1/jadwal", "", nil); w.Code != http.StatusUnauthorized {
+		t.Errorf("tanpa token: status %d", w.Code)
+	}
 }

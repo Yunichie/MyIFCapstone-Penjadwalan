@@ -1,7 +1,9 @@
 package http
 
 import (
+	"database/sql"
 	"net/http"
+	"time"
 
 	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/apperr"
 	"github.com/Yunichie/MyIFCapstone-Penjadwalan/internal/clock"
@@ -37,27 +39,44 @@ func (s *Server) mySchedules(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-
-	data := make([]penjadwalan.Jadwal, len(rows))
-	for i, row := range rows {
-		data[i] = scheduleFromRow(row)
-	}
-	writeJSON(w, http.StatusOK, mySchedulesBody{Data: data})
+	writeJSON(w, http.StatusOK, mySchedulesBody{Data: penjadwalan.FromRows(rows)})
 }
 
-// scheduleFromRow maps a store row to the openapi Jadwal schema (times in WIB).
-func scheduleFromRow(b store.BarisJadwal) penjadwalan.Jadwal {
-	return penjadwalan.Jadwal{
-		ID:           b.ID,
-		KodeKelompok: b.KodeKelompok,
-		NamaKelompok: b.NamaKelompok,
-		Jenis:        b.Jenis,
-		KodeRuang:    b.KodeRuang,
-		Mulai:        b.Mulai.In(clock.WIB),
-		Selesai:      b.Selesai.In(clock.WIB),
-		Panel:        b.Panel,
-		Status:       b.Status,
-		DibuatPada:   b.DibuatPada.In(clock.WIB),
-		DiubahPada:   b.DiubahPada.In(clock.WIB),
+// listSchedules serves GET /api/v1/jadwal: the coordinator calendar per day
+// (tanggal, WIB) or per room (kode_ruang), all statuses unless status is set.
+func (s *Server) listSchedules(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	detail := map[string]string{}
+	page := intParam(r, "halaman", 1, 1, 0, detail)
+	perPage := intParam(r, "per_halaman", 20, 1, 100, detail)
+
+	f := store.FilterJadwal{Jenis: q.Get("jenis"), KodeRuang: q.Get("kode_ruang"), Status: q.Get("status")}
+	if f.Jenis != "" && !isJenisSidang(f.Jenis) {
+		detail["jenis"] = "harus proposal atau akhir"
 	}
+	if f.Status != "" && f.Status != "terjadwal" && f.Status != "dibatalkan" {
+		detail["status"] = "harus terjadwal atau dibatalkan"
+	}
+	if raw := q.Get("tanggal"); raw != "" {
+		hari, err := time.ParseInLocation("2006-01-02", raw, clock.WIB)
+		if err != nil {
+			detail["tanggal"] = "harus berformat YYYY-MM-DD"
+		} else {
+			f.Dari = sql.NullTime{Time: hari, Valid: true}
+			f.Sampai = sql.NullTime{Time: hari.AddDate(0, 0, 1), Valid: true}
+		}
+	}
+	if len(detail) > 0 {
+		writeError(w, r, apperr.Validation(detail))
+		return
+	}
+
+	rows, total, err := store.ListSchedules(r.Context(), s.db, f, page, perPage)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, Page[penjadwalan.Jadwal]{
+		Data: penjadwalan.FromRows(rows), Halaman: page, PerHalaman: perPage, Total: total,
+	})
 }
