@@ -100,3 +100,9 @@ func ListGroups(ctx context.Context, q Querier, page, perPage int) ([]KelompokRe
 	}
 	return list, total, rows.Err()
 }
+
+func GroupOfStudent(ctx context.Context, q Querier, nrp string) (string, error) {
+	var kode string
+	err := q.QueryRowContext(ctx, `SELECT kode_kelompok FROM anggota_kelompok WHERE nrp = $1 ORDER BY kode_kelompok LIMIT 1`, nrp).Scan(&kode)
+	return kode, err
+}

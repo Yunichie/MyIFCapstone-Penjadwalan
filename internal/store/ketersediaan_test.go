@@ -164,3 +164,84 @@ func TestReplaceRoomAvailability(t *testing.T) {
 		t.Fatalf("after clearing: %v", got)
 	}
 }
+
+func replaceGroup(t *testing.T, d *sql.DB, kode string, blocks ...availability.Blok) (int64, error) {
+	t.Helper()
+	var usedBy int64
+	err := store.InTx(context.Background(), d, func(tx *sql.Tx) error {
+		var err error
+		usedBy, err = store.ReplaceGroupAvailability(context.Background(), tx, kode, "proposal", blocks)
+		if err == nil && usedBy != 0 {
+			return errRollback
+		}
+		return err
+	})
+	if errors.Is(err, errRollback) {
+		err = nil
+	}
+	return usedBy, err
+}
+
+func groupBlocks(t *testing.T, d *sql.DB) []availability.Blok {
+	t.Helper()
+	got, err := store.GetGroupAvailability(context.Background(), d, "CP-2026-1-01", "proposal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func seedGroup(t *testing.T, d *sql.DB) {
+	t.Helper()
+	seedAccount(t, d)
+	_, err := d.Exec(`INSERT INTO kelompok (kode_kelompok, nama, pembimbing) VALUES ('CP-2026-1-01', 'Satu', 'D01');
+		INSERT INTO anggota_kelompok (kode_kelompok, nrp) VALUES ('CP-2026-1-01', '5025231001')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestGroupOfStudent(t *testing.T) {
+	d := testdb.Open(t, "store_kelompok_mahasiswa")
+	seedGroup(t, d)
+
+	if got, err := store.GroupOfStudent(context.Background(), d, "5025231001"); got != "CP-2026-1-01" || err != nil {
+		t.Fatalf("member = %q, %v", got, err)
+	}
+	if _, err := store.GroupOfStudent(context.Background(), d, "5025231002"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("non-member err = %v", err)
+	}
+}
+
+func TestReplaceGroupAvailability(t *testing.T) {
+	d := testdb.Open(t, "store_ketersediaan_kelompok")
+	seedGroup(t, d)
+
+	if id, err := replaceGroup(t, d, "CP-2026-1-01", blok("13:00", "14:00"), blok("08:00", "12:00")); id != 0 || err != nil {
+		t.Fatalf("replace = %d, %v", id, err)
+	}
+	sameBlocks(t, groupBlocks(t, d), blok("08:00", "12:00"), blok("13:00", "14:00"))
+
+	if _, err := replaceGroup(t, d, "CP-2026-1-99"); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("missing group err = %v", err)
+	}
+
+	id := addSchedule(t, d, "CP-2026-1-01", "proposal", "IF-101", "[2026-12-14 09:00+07, 2026-12-14 09:30+07)")
+
+	if got, err := replaceGroup(t, d, "CP-2026-1-01", blok("10:00", "12:00")); got != id || err != nil {
+		t.Fatalf("uncovering a schedule = %d, %v; want %d", got, err, id)
+	}
+	sameBlocks(t, groupBlocks(t, d), blok("08:00", "12:00"), blok("13:00", "14:00"))
+
+	if got, err := replaceGroup(t, d, "CP-2026-1-01"); got != 0 || err != nil {
+		t.Fatalf("clearing every block leaves the group unrestricted = %d, %v", got, err)
+	}
+
+	replaceGroup(t, d, "CP-2026-1-01", blok("08:00", "12:00"))
+	if _, err := d.Exec(`UPDATE jadwal SET status = 'dibatalkan'`); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := replaceGroup(t, d, "CP-2026-1-01", blok("10:00", "12:00")); got != 0 || err != nil {
+		t.Fatalf("cancelled jadwal must not block = %d, %v", got, err)
+	}
+}

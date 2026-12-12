@@ -68,6 +68,37 @@ func ReplaceRoomAvailability(ctx context.Context, q Querier, kodeRuang string, b
 		 ORDER BY j.id LIMIT 1`, kodeRuang))
 }
 
+func GetGroupAvailability(ctx context.Context, q Querier, kodeKelompok, jenis string) ([]availability.Blok, error) {
+	return queryBlocks(ctx, q,
+		`SELECT lower(rentang), upper(rentang) FROM ketersediaan_kelompok
+		 WHERE kode_kelompok = $1 AND jenis = $2 ORDER BY lower(rentang)`, kodeKelompok, jenis)
+}
+
+func ReplaceGroupAvailability(ctx context.Context, q Querier, kodeKelompok, jenis string, blok []availability.Blok) (usedBy int64, err error) {
+	var one int
+	if err := q.QueryRowContext(ctx, `SELECT 1 FROM kelompok WHERE kode_kelompok = $1 FOR NO KEY UPDATE`, kodeKelompok).Scan(&one); err != nil {
+		return 0, err
+	}
+	if _, err := q.ExecContext(ctx, `DELETE FROM ketersediaan_kelompok WHERE kode_kelompok = $1 AND jenis = $2`, kodeKelompok, jenis); err != nil {
+		return 0, err
+	}
+	for _, b := range blok {
+		_, err := q.ExecContext(ctx,
+			`INSERT INTO ketersediaan_kelompok (kode_kelompok, jenis, rentang) VALUES ($1, $2, tstzrange($3, $4, '[)'))`,
+			kodeKelompok, jenis, b.Mulai, b.Selesai)
+		if err != nil {
+			return 0, err
+		}
+	}
+	return firstID(q.QueryRowContext(ctx,
+		`SELECT j.id FROM jadwal j
+		 WHERE j.kode_kelompok = $1 AND j.jenis = $2 AND j.status = 'terjadwal'
+		   AND EXISTS (SELECT 1 FROM ketersediaan_kelompok WHERE kode_kelompok = $1 AND jenis = $2)
+		   AND NOT coalesce((SELECT range_agg(k.rentang) FROM ketersediaan_kelompok k
+		                     WHERE k.kode_kelompok = $1 AND k.jenis = $2) @> j.rentang, false)
+		 ORDER BY j.id LIMIT 1`, kodeKelompok, jenis))
+}
+
 func queryBlocks(ctx context.Context, q Querier, query string, args ...any) ([]availability.Blok, error) {
 	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
