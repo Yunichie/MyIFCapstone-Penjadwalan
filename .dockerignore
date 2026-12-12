@@ -1,0 +1,10 @@
+.git
+.github
+.githooks
+.superpowers
+.env
+.env.*
+docs
+*.md
+Dockerfile
+docker-compose.yml
