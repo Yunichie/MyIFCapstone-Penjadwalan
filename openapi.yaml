@@ -604,6 +604,7 @@ paths:
                     items: { $ref: '#/components/schemas/Jadwal' }
         '401': { $ref: '#/components/responses/TidakTerautentikasi' }
         '403': { $ref: '#/components/responses/Dilarang' }
+        '422': { $ref: '#/components/responses/ValidasiGagal' }
 
   /api/v1/jadwal/slot-kosong:
     get:
