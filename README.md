@@ -34,6 +34,17 @@ Butuh Go 1.25+ dan Docker Compose.
    go test ./...
    ```
 
+## Menjalankan dengan Docker
+
+Isi `.env` (minimal `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `JWT_SECRET` 32+ karakter, dan `KATA_SANDI_AWAL` 8–72 karakter), lalu:
+
+```sh
+docker compose up -d --build --wait
+curl http://localhost:8111/healthz
+```
+
+Saat pertama start, app membuat akun koordinator `KOORDINATOR_IDENTITAS` dengan sandi `KATA_SANDI_AWAL`. Akun yang sudah ada tidak diubah.
+
 ## Alur kerja tim
 
 1. Aktifkan hook git sekali per clone:
