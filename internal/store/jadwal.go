@@ -28,7 +28,7 @@ func GroupByCode(ctx context.Context, q Querier, kode string) (Kelompok, error) 
 	var k Kelompok
 	err := q.QueryRowContext(ctx,
 		`SELECT nama, pembimbing, (SELECT count(*) FROM anggota_kelompok a WHERE a.kode_kelompok = k.kode_kelompok)
-		 FROM kelompok k WHERE kode_kelompok = $1`, kode).
+		 FROM kelompok k WHERE kode_kelompok = $1 FOR SHARE OF k`, kode).
 		Scan(&k.Nama, &k.Pembimbing, &k.JumlahAnggota)
 	return k, err
 }

@@ -245,3 +245,42 @@ func TestReplaceGroupAvailability(t *testing.T) {
 		t.Fatalf("cancelled jadwal must not block = %d, %v", got, err)
 	}
 }
+
+func TestReplaceGroupAvailabilityWaitsForScheduling(t *testing.T) {
+	d := testdb.Open(t, "store_ketersediaan_kelompok_race")
+	seedGroup(t, d)
+	ctx := context.Background()
+
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := store.GroupByCode(ctx, tx, "CP-2026-1-01"); err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := store.GroupAvailable(ctx, tx, "CP-2026-1-01", "proposal", wibTime("2026-12-14T09:00:00+07:00"), wibTime("2026-12-14T09:30:00+07:00")); !ok || err != nil {
+		t.Fatalf("available = %v, %v", ok, err)
+	}
+
+	done := make(chan int64, 1)
+	go func() {
+		id, err := replaceGroup(t, d, "CP-2026-1-01", blok("13:00", "14:00"))
+		if err != nil {
+			t.Error(err)
+		}
+		done <- id
+	}()
+	time.Sleep(200 * time.Millisecond)
+
+	id, _, err := store.InsertSchedule(ctx, tx, "CP-2026-1-01", "proposal", "IF-101", wibTime("2026-12-14T09:00:00+07:00"), wibTime("2026-12-14T09:30:00+07:00"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-done; got != id {
+		t.Fatalf("usedBy = %d, want %d: availability replaced while a schedule was being checked", got, id)
+	}
+}
