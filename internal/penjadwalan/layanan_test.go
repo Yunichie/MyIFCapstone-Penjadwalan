@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -267,6 +268,28 @@ func TestFailedMoveLeavesDataUnchanged(t *testing.T) {
 	_, err := l.Move(context.Background(), a.ID, penjadwalan.JadwalUbah{Mulai: ptr(at("2026-12-14", "10:00"))})
 	if e, _ := apperr.As(err); errCode(err) != "BENTROK_PENGUJI" || e.Detail["kode_dosen"] != "D01" {
 		t.Fatalf("got %v", err)
+	}
+	if after := snapshot(t, d); after != before {
+		t.Fatalf("data changed:\n%s\n%s", before, after)
+	}
+}
+
+func TestInjectedFailureAfterPanelDelete(t *testing.T) {
+	l, d := setup(t)
+	a := mustSchedule(t, l, newInput("CP-2026-1-01", "IF-101", "09:00", "D01", "D02"))
+	if _, err := d.Exec(`
+		CREATE FUNCTION gagal_suntik() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+		  IF NEW.kode_dosen = 'D02' THEN RAISE EXCEPTION 'gagal disuntik'; END IF;
+		  RETURN NEW;
+		END $$;
+		CREATE TRIGGER gagal_suntik BEFORE INSERT ON panel_jadwal FOR EACH ROW EXECUTE FUNCTION gagal_suntik();`); err != nil {
+		t.Fatal(err)
+	}
+	before := snapshot(t, d)
+	_, err := l.Move(context.Background(), a.ID, penjadwalan.JadwalUbah{Mulai: ptr(at("2026-12-14", "11:00"))})
+	if err == nil || !strings.Contains(err.Error(), "gagal disuntik") {
+		t.Fatalf("got %v, want the injected failure", err)
 	}
 	if after := snapshot(t, d); after != before {
 		t.Fatalf("data changed:\n%s\n%s", before, after)
