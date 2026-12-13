@@ -74,3 +74,25 @@ func TestParseWorkHours(t *testing.T) {
 		}
 	}
 }
+
+func TestNextWorkday(t *testing.T) {
+	cases := []struct {
+		now  time.Time
+		want string
+	}{
+		{wib("2026-12-07 10:00:00"), "2026-12-08"},
+		{wib("2026-12-10 23:59:59"), "2026-12-11"},
+		{wib("2026-12-11 00:00:00"), "2026-12-14"},
+		{wib("2026-12-12 12:00:00"), "2026-12-14"},
+		{wib("2026-12-13 23:59:59"), "2026-12-14"},
+		{time.Date(2026, 12, 11, 18, 0, 0, 0, time.UTC), "2026-12-14"},
+		{time.Date(2026, 12, 13, 16, 59, 0, 0, time.UTC), "2026-12-14"},
+	}
+	for _, c := range cases {
+		got := clock.NextWorkday(c.now)
+		if got.Format("2006-01-02") != c.want || got.Location() != clock.WIB ||
+			got.Hour() != 0 || got.Minute() != 0 || got.Second() != 0 {
+			t.Errorf("NextWorkday(%s) = %s, want %s 00:00 WIB", c.now, got, c.want)
+		}
+	}
+}

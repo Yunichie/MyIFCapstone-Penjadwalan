@@ -54,3 +54,13 @@ func (k WorkHours) Covers(start, end time.Time) bool {
 	closed := day.Add(time.Duration(k.End) * time.Minute)
 	return !s.Before(open) && !e.After(closed) && s.Before(e)
 }
+
+// NextWorkday returns 00:00 WIB of the first Monday–Friday after now's WIB date
+func NextWorkday(now time.Time) time.Time {
+	n := now.In(WIB)
+	day := time.Date(n.Year(), n.Month(), n.Day(), 0, 0, 0, 0, WIB).AddDate(0, 0, 1)
+	for day.Weekday() == time.Saturday || day.Weekday() == time.Sunday {
+		day = day.AddDate(0, 0, 1)
+	}
+	return day
+}
