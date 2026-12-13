@@ -286,6 +286,7 @@ paths:
                     items: { $ref: '#/components/schemas/Ruang' }
         '401': { $ref: '#/components/responses/TidakTerautentikasi' }
         '403': { $ref: '#/components/responses/Dilarang' }
+        '422': { $ref: '#/components/responses/ValidasiGagal' }
     post:
       tags: [ruang]
       summary: Menambah ruang (koordinator; M6-01)
