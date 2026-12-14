@@ -61,7 +61,8 @@ func TestCORS(t *testing.T) {
 			}
 			got := w.Header().Get("Access-Control-Allow-Origin")
 			if c.allowed && (got != c.origin || w.Header().Get("Access-Control-Allow-Headers") != "Authorization, Content-Type" ||
-				w.Header().Get("Access-Control-Allow-Methods") != "GET, POST, PUT, PATCH, OPTIONS" || w.Header().Get("Vary") != "Origin") {
+				w.Header().Get("Access-Control-Allow-Methods") != "GET, POST, PUT, PATCH, OPTIONS" || w.Header().Get("Vary") != "Origin" ||
+				w.Header().Get("Access-Control-Expose-Headers") != "Retry-After, Content-Disposition") {
 				t.Fatalf("headers = %v", w.Header())
 			}
 			if !c.allowed && got != "" {
