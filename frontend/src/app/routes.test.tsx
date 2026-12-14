@@ -1,0 +1,72 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { render, screen } from '@testing-library/react'
+import { createMemoryRouter } from 'react-router'
+import { RouterProvider } from 'react-router/dom'
+import { useSession, type SessionData } from '@/store/session'
+import { routes } from './routes'
+
+const HOUR = 60 * 60 * 1000
+
+function makeSession(overrides: Partial<SessionData> = {}): SessionData {
+  return {
+    token: 'a.eyJzdWIiOiJEMDEifQ.b', // payload {"sub":"D01"}
+    peran: 'dosen',
+    kedaluwarsa: new Date(Date.now() + 2 * HOUR).toISOString(),
+    wajib_ganti_sandi: false,
+    ...overrides,
+  }
+}
+
+function renderAt(path: string) {
+  const router = createMemoryRouter(routes, { initialEntries: [path] })
+  render(<RouterProvider router={router} />)
+  return router
+}
+
+beforeEach(() => {
+  sessionStorage.clear()
+  useSession.setState({ session: null, endReason: null })
+})
+
+describe('router and guards', () => {
+  it('redirects logged-out users to login and remembers the original page', async () => {
+    const router = renderAt('/tidak-berhak?asal=uji')
+    expect(await screen.findByRole('heading', { name: 'Masuk' })).toBeTruthy()
+    expect(router.state.location.pathname).toBe('/auth/masuk')
+    expect(router.state.location.state).toEqual({ from: '/tidak-berhak?asal=uji' })
+  })
+
+  it('shows the 404 page for unknown routes', async () => {
+    renderAt('/does-not-exist')
+    expect(await screen.findByRole('heading', { name: 'Halaman tidak ditemukan' })).toBeTruthy()
+  })
+
+  it('shows home, identity, and the role-specific menu', async () => {
+    useSession.setState({ session: makeSession() })
+    renderAt('/')
+    expect(await screen.findByRole('heading', { name: 'Beranda' })).toBeTruthy()
+    expect(screen.getByText('D01')).toBeTruthy()
+    expect(screen.getByRole('link', { name: 'Waktu luang saya' })).toBeTruthy()
+    expect(screen.queryByRole('link', { name: 'Kalender' })).toBeNull()
+  })
+
+  it('redirects to change password while wajib_ganti_sandi is true', async () => {
+    useSession.setState({ session: makeSession({ wajib_ganti_sandi: true }) })
+    const router = renderAt('/')
+    expect(await screen.findByRole('heading', { name: 'Ganti kata sandi' })).toBeTruthy()
+    expect(router.state.location.pathname).toBe('/auth/ganti-sandi')
+  })
+
+  it('ends an expired session and tells the user', async () => {
+    useSession.setState({ session: makeSession({ kedaluwarsa: new Date(Date.now() - 1000).toISOString() }) })
+    renderAt('/')
+    expect(await screen.findByText('Sesi Anda berakhir. Silakan masuk kembali.')).toBeTruthy()
+    expect(useSession.getState().session).toBeNull()
+  })
+
+  it('sends logged-in users from the login page to home', async () => {
+    useSession.setState({ session: makeSession() })
+    renderAt('/auth/masuk')
+    expect(await screen.findByRole('heading', { name: 'Beranda' })).toBeTruthy()
+  })
+})
