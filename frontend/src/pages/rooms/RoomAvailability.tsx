@@ -7,6 +7,7 @@ import type { Jadwal } from '@/api/types'
 import { AvailabilityGrid, AvailabilityLegend } from '@/components/AvailabilityGrid'
 import { BackLink } from '@/components/BackLink'
 import { LoadError } from '@/components/LoadError'
+import { Notice } from '@/components/Notice'
 import { WeekNav } from '@/components/WeekNav'
 import { useAvailabilityDraft } from '@/hooks/useAvailabilityDraft'
 import { useWeekParams } from '@/hooks/useWeekParams'
@@ -151,11 +152,11 @@ export function RoomAvailability() {
               </p>
             )}
             {selected.size === 0 && (
-              <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              <Notice>
                 {draft.draft
                   ? 'Bila disimpan tanpa blok, ruang dianggap tersedia di seluruh jam kerja.'
                   : 'Ruang ini belum punya blok ketersediaan, jadi dianggap tersedia di seluruh jam kerja.'}
-              </p>
+              </Notice>
             )}
 
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-3">

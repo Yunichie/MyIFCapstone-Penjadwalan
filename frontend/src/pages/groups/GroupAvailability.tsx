@@ -5,6 +5,7 @@ import { queryKeys } from '@/api/query-keys'
 import { AvailabilityGrid, AvailabilityLegend } from '@/components/AvailabilityGrid'
 import { BackLink } from '@/components/BackLink'
 import { LoadError } from '@/components/LoadError'
+import { Notice } from '@/components/Notice'
 import { WeekNav } from '@/components/WeekNav'
 import { useDefenseTypes } from '@/hooks/useDefenseTypes'
 import { useWeekParams } from '@/hooks/useWeekParams'
@@ -77,9 +78,9 @@ export function GroupAvailability() {
         ) : (
           <>
             {query.data.blok.length === 0 && (
-              <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+              <Notice>
                 Kelompok belum mengisi ketersediaan untuk sidang {JENIS_LABELS[jenis].toLowerCase()}.
-              </p>
+              </Notice>
             )}
             <AvailabilityGrid days={days} selected={blocksToSlots(query.data.blok)} />
           </>

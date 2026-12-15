@@ -8,6 +8,7 @@ import { queryKeys } from '@/api/query-keys'
 import { cancelSchedule, rescheduleSchedule } from '@/api/schedules'
 import type { Jadwal, JadwalUbah, JenisSidang, Ruang } from '@/api/types'
 import { Modal } from '@/components/Modal'
+import { Notice } from '@/components/Notice'
 import {
   formatDate,
   formatDateOnly,
@@ -267,9 +268,9 @@ function CancelConfirm({ jadwal, onBack, onDone, onBusyChange }: CancelConfirmPr
       <p className="text-sm text-slate-800">
         Batalkan jadwal {jadwal.kode_kelompok} pada {describe(jadwal)}?
       </p>
-      <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+      <Notice>
         Jadwal yang dibatalkan tidak dapat dikembalikan. Kelompok akan kembali ke daftar belum terjadwal.
-      </p>
+      </Notice>
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" onClick={onBack} disabled={mutation.isPending} className={secondaryButton}>
           Kembali

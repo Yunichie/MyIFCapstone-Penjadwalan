@@ -5,6 +5,7 @@ import { getMySchedules } from '@/api/schedules'
 import type { BlokWaktu, KetersediaanGanti, KodeJenis } from '@/api/types'
 import { AvailabilityGrid, AvailabilityLegend } from '@/components/AvailabilityGrid'
 import { LoadError } from '@/components/LoadError'
+import { Notice } from '@/components/Notice'
 import { WeekNav } from '@/components/WeekNav'
 import { useAvailabilityDraft } from '@/hooks/useAvailabilityDraft'
 import { useDefenseTypes } from '@/hooks/useDefenseTypes'
@@ -178,9 +179,9 @@ export function AvailabilityEditor(props: AvailabilityEditorProps) {
                 </p>
               )}
               {selected.size === 0 && (
-                <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
+                <Notice>
                   {emptyNotice(jenis, !!draft.draft)}
-                </p>
+                </Notice>
               )}
               {weekSlots.length === 0 ? (
                 <p className="text-sm text-slate-700">
