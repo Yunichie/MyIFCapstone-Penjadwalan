@@ -179,4 +179,72 @@ describe('core flow: unscheduled → schedule form → free slots', () => {
     expect(screen.getByText('D04')).toBeTruthy()
     expect((screen.getByRole('button', { name: 'Jadwalkan' }) as HTMLButtonElement).disabled).toBe(false)
   })
+
+  it.each([
+    ['BENTROK_PENGUJI', { kode_dosen: 'D04' }, /Ganti jam atau ganti dosen D04/],
+    ['DOSEN_TIDAK_TERSEDIA', { kode_dosen: 'D04' }, /Pilih jam lain atau ganti dosen D04/],
+    ['RUANG_TIDAK_TERSEDIA', undefined, /Lihat ketersediaan ruang R-101/],
+    ['KELOMPOK_TIDAK_TERSEDIA', undefined, /Lihat waktu hadir kelompok/],
+    ['KAPASITAS_RUANG_KURANG', undefined, /Pilih ruang yang lebih besar/],
+    ['KELOMPOK_SUDAH_TERJADWAL', undefined, /Lihat jadwalnya di/],
+  ])('on 409 %s shows the server message and a hint', async (kode, detail, hint) => {
+    postResponse = () => json(409, { error: { kode, pesan: `Pesan ${kode}`, detail } })
+    renderAt('/kelompok/belum-terjadwal?jenis=proposal')
+    await fillFormAndPickSlot()
+    fireEvent.click(screen.getByRole('button', { name: 'Jadwalkan' }))
+
+    const alert = await screen.findByRole('alert')
+    expect(within(alert).getByText(`Pesan ${kode}`)).toBeTruthy()
+    expect(await within(alert).findByText(hint)).toBeTruthy()
+    expect(within(alert).queryByText(kode)).toBeNull()
+  })
+
+  it('sends only one request on a double click', async () => {
+    let release: (r: Response) => void = () => {}
+    fetchMock.mockImplementation((input, init) =>
+      init?.method === 'POST'
+        ? new Promise((resolve) => {
+            postBodies.push(JSON.parse(String(init.body)))
+            release = resolve
+          })
+        : routeFetch(input, init),
+    )
+    renderAt('/kelompok/belum-terjadwal?jenis=proposal')
+    await fillFormAndPickSlot()
+    const submit = screen.getByRole('button', { name: 'Jadwalkan' })
+    fireEvent.click(submit)
+    fireEvent.click(submit)
+    await waitFor(() => expect(postBodies).toHaveLength(1))
+    expect((screen.getByRole('button', { name: /Memproses|Jadwalkan/ }) as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(submit)
+    expect(postBodies).toHaveLength(1)
+    release(json(409, { error: { kode: 'BENTROK_RUANG', pesan: 'Bentrok' } }))
+    expect(await screen.findByText('Bentrok')).toBeTruthy()
+  })
+
+  it.each([
+    ['network failure', () => Promise.reject(new TypeError('Failed to fetch'))],
+    ['5xx', () => Promise.resolve(json(500, { error: { kode: 'KESALAHAN_INTERNAL', pesan: 'Terjadi kesalahan' } }))],
+  ])('on %s does not resend and "Cek jadwal" tells whether it was saved', async (_, fail) => {
+    fetchMock.mockImplementation((input, init) => {
+      if (init?.method === 'POST') {
+        postBodies.push(JSON.parse(String(init.body)))
+        return fail()
+      }
+      return routeFetch(input, init)
+    })
+    renderAt('/kelompok/belum-terjadwal?jenis=proposal')
+    await fillFormAndPickSlot()
+    fireEvent.click(screen.getByRole('button', { name: 'Jadwalkan' }))
+
+    expect(await screen.findByText('Tidak dapat memastikan apakah jadwal tersimpan.')).toBeTruthy()
+    expect((screen.getByLabelText('Tanggal') as HTMLInputElement).value).toBe('2026-12-08')
+    fireEvent.click(screen.getByRole('button', { name: 'Cek jadwal' }))
+    expect(await screen.findByText('Jadwal belum tersimpan. Anda bisa menekan Jadwalkan lagi.')).toBeTruthy()
+
+    unscheduled = []
+    fireEvent.click(screen.getByRole('button', { name: 'Cek jadwal' }))
+    expect(await screen.findByText(/Jadwal CP-2026-1-07 sudah tersimpan/)).toBeTruthy()
+    expect(postBodies).toHaveLength(1)
+  })
 })

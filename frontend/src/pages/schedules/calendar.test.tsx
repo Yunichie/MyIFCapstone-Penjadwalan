@@ -26,8 +26,11 @@ const scheduled = {
   diubah_pada: '2026-12-01T10:00:00+07:00',
 }
 
+const unscheduledGroup = { kode_kelompok: 'CP-2026-1-01', nama: 'Kelompok Satu', pembimbing: 'D01', anggota: [] }
 let schedules = [scheduled]
+let unscheduled = [unscheduledGroup]
 let patchResponse: () => Response
+let cancelResponse: () => Response
 const calls: string[] = []
 
 function routeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -54,12 +57,7 @@ function routeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Respo
       )
     case 'GET /api/v1/kelompok/belum-terjadwal':
       return Promise.resolve(
-        json(200, {
-          data: [{ kode_kelompok: 'CP-2026-1-01', nama: 'Kelompok Satu', pembimbing: 'D01', anggota: [] }],
-          halaman: 1,
-          per_halaman: 10,
-          total: 1,
-        }),
+        json(200, { data: unscheduled, halaman: 1, per_halaman: 10, total: unscheduled.length }),
       )
     case 'GET /api/v1/jadwal': {
       const data = schedules.filter((j) => j.mulai.startsWith(url.searchParams.get('tanggal') ?? ''))
@@ -68,8 +66,7 @@ function routeFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Respo
     case 'PATCH /api/v1/jadwal/12':
       return Promise.resolve(patchResponse())
     case 'POST /api/v1/jadwal/12/batal':
-      schedules = []
-      return Promise.resolve(json(200, { ...scheduled, status: 'dibatalkan' }))
+      return Promise.resolve(cancelResponse())
     default:
       return Promise.resolve(json(404, { error: { kode: 'TIDAK_DITEMUKAN', pesan: key } }))
   }
@@ -90,6 +87,12 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock)
   fetchMock.mockImplementation(routeFetch)
   schedules = [scheduled]
+  unscheduled = [unscheduledGroup]
+  cancelResponse = () => {
+    schedules = []
+    unscheduled = [...unscheduled, { kode_kelompok: 'CP-2026-1-03', nama: 'Kelompok Tiga', pembimbing: 'D01', anggota: [] }]
+    return json(200, { ...scheduled, status: 'dibatalkan' })
+  }
   calls.length = 0
   useSession.setState({
     session: {
@@ -130,6 +133,23 @@ describe('calendar', () => {
     expect(await screen.findByText('Jadwal CP-2026-1-03 dibatalkan.')).toBeTruthy()
     expect(calls).toContain('POST /api/v1/jadwal/12/batal')
     await waitFor(() => expect(screen.queryByRole('button', { name: blockName })).toBeNull())
+    // The cancelled group is back in the "Belum terjadwal" panel without a manual refresh (FT3).
+    expect(await screen.findByRole('link', { name: 'Jadwalkan CP-2026-1-03' })).toBeTruthy()
+  })
+
+  it('on 409 JADWAL_DIBATALKAN says it is already cancelled and reloads', async () => {
+    cancelResponse = () => {
+      schedules = []
+      return json(409, { error: { kode: 'JADWAL_DIBATALKAN', pesan: 'Jadwal sudah dibatalkan' } })
+    }
+    renderAt('/jadwal?jenis=proposal&minggu=2026-12-07')
+    fireEvent.click(await screen.findByRole('button', { name: blockName }))
+    fireEvent.click(screen.getByRole('button', { name: 'Batalkan jadwal' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Ya, batalkan' }))
+
+    expect(await screen.findByText(/Jadwal sudah dibatalkan dan tidak bisa diubah/)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Ya, batalkan' })).toBeNull()
+    await waitFor(() => expect(calls.filter((c) => c.startsWith('GET /api/v1/jadwal?')).length).toBeGreaterThan(5))
   })
 
   it('on a rejected move shows the server message and the unchanged schedule', async () => {
