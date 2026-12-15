@@ -1,75 +1,59 @@
-# React + TypeScript + Vite
+# Frontend MyIF Capstone
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+## Persiapan
 
-Currently, two official plugins are available:
+Butuh Node 24 LTS.
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the ESLint configuration
-
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
-
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
-
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
-
+```sh
+cd frontend
+npm ci
+cp .env.example .env.local
 ```
 
-You can also install [eslint-plugin-react-x](https://npmx.dev/package/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://npmx.dev/package/eslint-plugin-react-dom) for React-specific lint rules:
+`.env.local` tidak di-commit. Isinya:
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
+| Variabel | Dipakai saat | Keterangan |
+|---|---|---|
+| `API_TARGET` | `npm run dev` | Tujuan proxy Vite untuk `/api`. Kosong = mock Prism di `http://localhost:4010` |
+| `VITE_API_URL` | `npm run build` | Alamat mutlak backend untuk hasil build. Kosongkan saat pengembangan. Nilainya tertanam di bundel dan terlihat publik, jadi jangan isi rahasia |
 
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+## Menjalankan dengan backend sungguhan
 
+1. Jalankan backend dari akar repositori (lihat `../README.md`), misalnya `docker compose up -d --build --wait`. Pastikan `CORS_ALLOWED_ORIGINS` di `.env` akar memuat `http://localhost:5173`.
+2. Di `.env.local`: `API_TARGET=http://localhost:8111`.
+3. Jalankan:
+
+   ```sh
+   npm run dev
+   ```
+
+   Buka `http://localhost:5173`. Masuk sebagai koordinator dengan `KOORDINATOR_IDENTITAS` dan `KATA_SANDI_AWAL` dari `.env` akar.
+
+## Menjalankan dengan mock (Prism)
+
+1. Di `.env.local`, kosongkan `API_TARGET=`.
+2. Di terminal lain, dari folder `frontend`:
+
+   ```sh
+   npx @stoplight/prism-cli mock ../openapi.yaml
+   ```
+
+3. `npm run dev`, lalu buka `http://localhost:5173`. Prism menjawab dengan contoh dari kontrak, jadi datanya tidak berubah setelah disimpan.
+
+## Deploy ke server tim
+ 
+Server tidak punya Node, jadi build dijalankan di container Node sementara. Sekali saja, setelah `main` berisi folder `frontend/scripts`:
+ 
+```sh
+ssh -i ~/.ssh/capstone_tim-6a tim-6a@77.216.195.90
+cp ~/app/frontend/scripts/deploy-frontend.sh ~/deploy-frontend.sh
+chmod +x ~/deploy-frontend.sh
 ```
+ 
+Setiap kali deploy frontend:
+ 
+```sh
+~/deploy-frontend.sh
+```
+ 
+Skrip memakai lock yang sama dengan `deploy.sh`, menarik `main` (`--ff-only`), membangun dengan `VITE_API_URL=http://77.216.195.90:8111`, lalu menyalakan layanan `frontend`. Hasilnya di `http://77.216.195.90:3111`. `CORS_ALLOWED_ORIGINS` di `~/app/.env` harus memuat `http://77.216.195.90:3111`.
