@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { useSession, type SessionData } from '@/store/session'
@@ -19,14 +20,23 @@ function makeSession(overrides: Partial<SessionData> = {}): SessionData {
 
 function renderAt(path: string) {
   const router = createMemoryRouter(routes, { initialEntries: [path] })
-  render(<RouterProvider router={router} />)
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
   return router
 }
 
 beforeEach(() => {
+  // Home loads dashboard data; an empty list is enough for these routing tests.
+  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response('{"data":[]}', { headers: { 'Content-Type': 'application/json' } }))))
   sessionStorage.clear()
   useSession.setState({ session: null, endReason: null })
 })
+
+afterEach(() => vi.unstubAllGlobals())
 
 describe('router and guards', () => {
   it('redirects logged-out users to login and remembers the original page', async () => {

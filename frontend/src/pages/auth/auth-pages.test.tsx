@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { routes } from '@/app/routes'
@@ -38,7 +39,12 @@ function makeSession(overrides: Partial<SessionData> = {}): SessionData {
 
 function renderAt(path: string, state?: unknown) {
   const router = createMemoryRouter(routes, { initialEntries: [{ pathname: path, state }] })
-  render(<RouterProvider router={router} />)
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  render(
+    <QueryClientProvider client={queryClient}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>,
+  )
   return router
 }
 
@@ -194,7 +200,8 @@ describe('change password page', () => {
     expect(await screen.findByRole('heading', { name: 'Beranda' })).toBeTruthy()
     expect(router.state.location.pathname).toBe('/')
     expect(useSession.getState().session).not.toBeNull()
-    expect(fetchMock).not.toHaveBeenCalled()
+    // Home loads its dashboard, but the password is never sent.
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/auth/ganti-sandi'))).toBe(false)
   })
 
   it('logs out when a mandatory change is cancelled', async () => {
