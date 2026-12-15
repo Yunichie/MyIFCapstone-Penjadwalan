@@ -203,7 +203,7 @@ export function ScheduleForm({ jenis, initialGroup, groups, rooms, defenseType, 
       {outcome?.kind === 'unknown' && (
         <div role="alert" className="space-y-3 rounded-lg border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
           <p className="font-semibold">
-            <span aria-hidden="true">⚠ </span>Tidak dapat memastikan apakah jadwal tersimpan.
+            Tidak dapat memastikan apakah jadwal tersimpan.
           </p>
           <p>Periksa koneksi Anda, lalu cek jadwal sebelum menekan Jadwalkan lagi.</p>
           <button type="button" onClick={() => void checkSchedule()} className={secondaryButton}>

@@ -128,7 +128,6 @@ export function ConflictNotice({ error, jenis, kodeKelompok, tanggal, attempt, p
   return (
     <div role="alert" className="space-y-3 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-900">
       <p className="font-semibold">
-        <span aria-hidden="true">⚠ </span>
         {error.pesan}
       </p>
       {attempt && (

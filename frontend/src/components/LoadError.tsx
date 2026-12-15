@@ -10,7 +10,7 @@ export function LoadError({ error, onRetry }: { error: unknown; onRetry: () => v
   return (
     <div role="alert" className="mx-auto max-w-md rounded-lg border border-slate-200 bg-white p-6 text-center">
       <p className="font-semibold">
-        <span aria-hidden="true">⚠ </span>Gagal memuat data
+        Gagal memuat data
       </p>
       <p className="mt-2 text-sm text-slate-700">{message}</p>
       <button

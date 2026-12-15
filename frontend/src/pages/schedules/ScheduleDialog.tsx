@@ -75,7 +75,6 @@ function Conflict({ error, jadwal }: { error: ApiError; jadwal: Jadwal }) {
   return (
     <div role="alert" className="space-y-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-900">
       <p className="font-semibold">
-        <span aria-hidden="true">⚠ </span>
         {error.pesan}
       </p>
       {error.kode !== 'JADWAL_DIBATALKAN' && (
