@@ -12,6 +12,9 @@ import { RoomAvailability } from '@/pages/rooms/RoomAvailability'
 import { Rooms } from '@/pages/rooms/Rooms'
 import { Calendar } from '@/pages/schedules/Calendar'
 import { NewSchedule } from '@/pages/schedules/NewSchedule'
+import { MyAvailability } from '@/pages/availability/MyAvailability'
+import { MyGroupAvailability } from '@/pages/availability/MyGroupAvailability'
+import { MySchedules } from '@/pages/my-schedules/MySchedules'
 import { ChangePassword } from '@/pages/auth/ChangePassword'
 import { Login } from '@/pages/auth/Login'
 import { AuthLayout } from './AuthLayout'
@@ -59,7 +62,19 @@ export const routes: RouteObject[] = [
                   { path: 'jadwal', element: <Calendar /> },
                   { path: 'jadwal/baru', element: <NewSchedule /> },
                 ],
-              }
+              },
+              {
+                element: <RequireRole roles={['dosen']} />,
+                children: [{ path: 'ketersediaan/saya', element: <MyAvailability /> }],
+              },
+              {
+                element: <RequireRole roles={['mahasiswa']} />,
+                children: [{ path: 'kelompok/saya/ketersediaan', element: <MyGroupAvailability /> }],
+              },
+              {
+                element: <RequireRole roles={['dosen', 'mahasiswa']} />,
+                children: [{ path: 'jadwal/saya', element: <MySchedules /> }],
+              },
             ],
           },
         ],

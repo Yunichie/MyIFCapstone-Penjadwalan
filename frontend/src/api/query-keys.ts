@@ -19,4 +19,8 @@ export const queryKeys = {
   roomAvailability: (kode: string) => ['ruang', kode, 'ketersediaan'] as const,
   defenseTypes: ['jenis-sidang'] as const,
   lecturerAvailability: (kode_dosen: KodeDosen, jenis: KodeJenis) => ['ketersediaan', kode_dosen, jenis] as const,
+  myAvailability: (jenis: KodeJenis) => ['ketersediaan', 'saya', jenis] as const,
+  myGroupAvailability: (jenis: KodeJenis) => ['kelompok', 'saya', 'ketersediaan', jenis] as const,
+  mySchedules: ['jadwal', 'saya'] as const,
+  reminders: ['jadwal', 'pengingat'] as const,
 }
