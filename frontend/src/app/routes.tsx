@@ -3,19 +3,15 @@ import { ErrorPage } from '@/pages/ErrorPage'
 import { Forbidden } from '@/pages/Forbidden'
 import { Home } from '@/pages/Home'
 import { NotFound } from '@/pages/NotFound'
+import { UnscheduledGroups } from '@/pages/groups/UnscheduledGroups'
+import { NewSchedule } from '@/pages/schedules/NewSchedule'
 import { ChangePassword } from '@/pages/auth/ChangePassword'
 import { Login } from '@/pages/auth/Login'
 import { AuthLayout } from './AuthLayout'
-import { GuestOnly, RequireAuth } from './guards'
+import { GuestOnly, RequireAuth, RequireRole } from './guards'
 import { MainLayout } from './MainLayout'
 import { Root } from './Root'
 
-/**
- * Route tree (FE-03). Used by createHashRouter in main.tsx and by
- * createMemoryRouter in tests. Feature routes go inside MainLayout,
- * wrapped in RequireRole per the screen map, for example:
- *   { element: <RequireRole roles={['koordinator']} />, children: [{ path: 'ruang', element: <Rooms /> }] }
- */
 export const routes: RouteObject[] = [
   {
     path: '/',
@@ -43,6 +39,13 @@ export const routes: RouteObject[] = [
             children: [
               { index: true, element: <Home /> },
               { path: 'tidak-berhak', element: <Forbidden /> },
+              {
+                element: <RequireRole roles={['koordinator']} />,
+                children: [
+                  { path: 'kelompok/belum-terjadwal', element: <UnscheduledGroups /> },
+                  { path: 'jadwal/baru', element: <NewSchedule /> },
+                ],
+              }
             ],
           },
         ],
