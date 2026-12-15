@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useForm, useWatch } from 'react-hook-form'
+import { useForm, useWatch, type UseFormRegisterReturn } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useQueryClient } from '@tanstack/react-query'
@@ -8,45 +8,113 @@ import { isApiError } from '@/api/errors'
 import { importAccounts, importGroups } from '@/api/imports'
 import { queryKeys } from '@/api/query-keys'
 import type { LaporanImpor } from '@/api/types'
+import { ImportFormatError, readRooms, toAccountCsv, toGroupCsv } from './converters'
+import { importRooms } from './import-rooms'
 
-type ImportKind = 'akun' | 'kelompok'
+type ImportKind = 'dosen' | 'mahasiswa' | 'kelompok' | 'ruang'
 
 // Same limit as the backend (maxCSVBody, 5 MiB).
 const MAX_BYTES = 5 << 20
 
-const KINDS: Record<ImportKind, { label: string; columns: string; note: string; example: string }> = {
-  akun: {
-    label: 'Akun',
-    columns: 'identitas,nama,email,peran',
+const KINDS: Record<ImportKind, { label: string; columns: string; note: string }> = {
+  dosen: {
+    label: 'Dosen',
+    columns: 'kode_dosen,nama,email',
     note: 'Akun baru memakai kata sandi awal dan wajib menggantinya saat pertama masuk.',
-    example: 'identitas,nama,email,peran\n5025231001,Mahasiswa Fiktif,m1@contoh.test,mahasiswa',
+  },
+  mahasiswa: {
+    label: 'Mahasiswa',
+    columns: 'nrp,nama,email',
+    note: 'Kolom lain (mis. angkatan, ipk) diabaikan. Akun baru wajib mengganti kata sandi awal.',
   },
   kelompok: {
     label: 'Kelompok',
-    columns: 'kode_kelompok,nama,pembimbing,anggota',
-    note: 'Kolom anggota opsional, berisi NRP dipisah titik koma. Pembimbing harus akun berperan dosen.',
-    example: 'kode_kelompok,nama,pembimbing,anggota\nCP-2026-1-07,Kelompok Tujuh,D01,5025231001;5025231002',
+    columns: 'kode_kelompok,nama,pembimbing',
+    note: 'Impor dosen dan mahasiswa lebih dulu, karena pembimbing dan anggota harus sudah punya akun. Tanpa berkas anggota, anggota yang sudah ada tidak diubah.',
+  },
+  ruang: {
+    label: 'Ruang',
+    columns: 'kode,nama,kapasitas,aktif',
+    note: 'Kapasitas boleh kosong, aktif berisi true atau false. Ruang yang kodenya sudah ada akan diperbarui.',
   },
 }
+const KIND_OPTIONS = Object.keys(KINDS) as ImportKind[]
+
+const optionalFile = z
+  .custom<FileList>()
+  .optional()
+  .refine((files) => !files?.[0] || files[0].size <= MAX_BYTES, 'Maksimal 5 MB')
 
 const importSchema = z.object({
-  jenis: z.enum(['akun', 'kelompok']),
+  jenis: z.enum(['dosen', 'mahasiswa', 'kelompok', 'ruang']),
   berkas: z
     .custom<FileList>((v) => (v as FileList | undefined)?.[0] instanceof File, 'Pilih berkas CSV')
     .refine((files) => files[0].size <= MAX_BYTES, 'Maksimal 5 MB'),
+  anggota: optionalFile,
 })
 type ImportValues = z.infer<typeof importSchema>
+
+interface Result {
+  kind: ImportKind
+  report: LaporanImpor
+}
 
 const inputClass =
   'block w-full rounded border bg-white px-3 py-2 text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-blue'
 const primaryButton =
   'rounded bg-brand-navy px-4 py-2 text-sm font-medium text-white hover:bg-brand-navy-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue disabled:cursor-not-allowed disabled:bg-slate-400'
 
-function Report({ kind, report }: { kind: ImportKind; report: LaporanImpor }) {
+function errorMessage(error: unknown): string {
+  if (error instanceof ImportFormatError) return error.message
+  return isApiError(error) && error.status !== 0 && error.status < 500
+    ? error.pesan
+    : 'Tidak dapat terhubung ke server. Periksa koneksi lalu coba lagi.'
+}
+
+interface FileFieldProps extends UseFormRegisterReturn {
+  id: string
+  label: string
+  hint?: string
+  error?: string
+}
+
+function FileField({ id, label, hint, error, ...props }: FileFieldProps) {
+  const describedBy = error ? `${id}-error` : hint ? `${id}-hint` : undefined
+  return (
+    <div className="space-y-1">
+      <label htmlFor={id} className="block text-sm font-medium text-slate-800">
+        {label}
+      </label>
+      <input
+        id={id}
+        type="file"
+        accept=".csv,text/csv"
+        {...props}
+        aria-invalid={error ? true : undefined}
+        aria-describedby={describedBy}
+        className={`${inputClass} ${error ? 'border-red-600' : 'border-slate-400'} text-sm`}
+      />
+      {error ? (
+        <p id={`${id}-error`} className="text-sm text-red-700">
+          {error}
+        </p>
+      ) : (
+        hint && (
+          <p id={`${id}-hint`} className="text-xs text-slate-600">
+            {hint}
+          </p>
+        )
+      )}
+    </div>
+  )
+}
+
+function Report({ result }: { result: Result }) {
+  const { report } = result
   return (
     <section aria-labelledby="report-title" className="space-y-3 rounded-lg border border-slate-200 bg-white p-4 sm:p-6">
       <h2 id="report-title" className="text-lg font-semibold text-brand-navy">
-        Laporan impor {KINDS[kind].label.toLowerCase()}
+        Laporan impor {KINDS[result.kind].label.toLowerCase()}
       </h2>
       <dl className="grid grid-cols-3 gap-3 text-center">
         <div className="rounded border border-slate-200 p-3">
@@ -91,12 +159,13 @@ function Report({ kind, report }: { kind: ImportKind; report: LaporanImpor }) {
   )
 }
 
-/** /impor: CSV import of accounts (BASE-01) or groups (M6-02) with a per-row report. */
+/** /impor: CSV files from the shared seed data, converted to what the backend accepts. */
 export function Import() {
   const [searchParams] = useSearchParams()
   const queryClient = useQueryClient()
   const [formError, setFormError] = useState<string | null>(null)
-  const [result, setResult] = useState<{ kind: ImportKind; report: LaporanImpor } | null>(null)
+  const [result, setResult] = useState<Result | null>(null)
+  const initial = searchParams.get('jenis')
   const {
     register,
     handleSubmit,
@@ -104,7 +173,7 @@ export function Import() {
     formState: { errors, isSubmitting },
   } = useForm<ImportValues>({
     resolver: zodResolver(importSchema),
-    defaultValues: { jenis: searchParams.get('jenis') === 'kelompok' ? 'kelompok' : 'akun' },
+    defaultValues: { jenis: KIND_OPTIONS.includes(initial as ImportKind) ? (initial as ImportKind) : 'dosen' },
   })
   const kind = useWatch({ control, name: 'jenis' })
 
@@ -112,16 +181,26 @@ export function Import() {
     setFormError(null)
     setResult(null)
     try {
-      const csv = await values.berkas[0].text()
-      const report = values.jenis === 'akun' ? await importAccounts(csv) : await importGroups(csv)
-      if (values.jenis === 'kelompok') void queryClient.invalidateQueries({ queryKey: queryKeys.groups })
+      const text = await values.berkas[0].text()
+      if (values.jenis === 'ruang') {
+        const outcome = await importRooms(readRooms(text))
+        void queryClient.invalidateQueries({ queryKey: queryKeys.rooms })
+        void queryClient.invalidateQueries({ queryKey: queryKeys.schedules })
+        setResult({ kind: 'ruang', report: outcome.report })
+        if (outcome.error) setFormError(`Impor berhenti di baris ${outcome.stoppedAt}. ${errorMessage(outcome.error)}`)
+        return
+      }
+      let report: LaporanImpor
+      if (values.jenis === 'kelompok') {
+        const members = values.anggota?.[0] ? await values.anggota[0].text() : undefined
+        report = await importGroups(toGroupCsv(text, members))
+        void queryClient.invalidateQueries({ queryKey: queryKeys.groups })
+      } else {
+        report = await importAccounts(toAccountCsv(text, values.jenis))
+      }
       setResult({ kind: values.jenis, report })
     } catch (error) {
-      setFormError(
-        isApiError(error) && error.status !== 0 && error.status < 500
-          ? error.pesan
-          : 'Tidak dapat terhubung ke server. Periksa koneksi lalu coba lagi.',
-      )
+      setFormError(errorMessage(error))
     }
   }
 
@@ -146,38 +225,36 @@ export function Import() {
             Jenis data
           </label>
           <select id="import-jenis" {...register('jenis')} className={`${inputClass} border-slate-400 sm:max-w-xs`}>
-            <option value="akun">Akun</option>
-            <option value="kelompok">Kelompok</option>
+            {KIND_OPTIONS.map((k) => (
+              <option key={k} value={k}>
+                {KINDS[k].label}
+              </option>
+            ))}
           </select>
         </div>
 
         <div className="space-y-1 text-sm text-slate-700">
           <p>
-            Kolom: <code className="rounded bg-slate-100 px-1">{KINDS[kind].columns}</code>
+            Kolom wajib: <code className="rounded bg-slate-100 px-1">{KINDS[kind].columns}</code>
           </p>
           <p>{KINDS[kind].note} Baris yang valid tetap diproses walau ada baris yang gagal.</p>
-          <pre className="overflow-x-auto rounded bg-slate-100 p-2 text-xs">{KINDS[kind].example}</pre>
         </div>
 
-        <div className="space-y-1">
-          <label htmlFor="import-berkas" className="block text-sm font-medium text-slate-800">
-            Berkas CSV
-          </label>
-          <input
-            id="import-berkas"
-            type="file"
-            accept=".csv,text/csv"
-            {...register('berkas')}
-            aria-invalid={errors.berkas ? true : undefined}
-            aria-describedby={errors.berkas ? 'import-berkas-error' : undefined}
-            className={`${inputClass} ${errors.berkas ? 'border-red-600' : 'border-slate-400'} text-sm`}
+        <FileField
+          id="import-berkas"
+          label={kind === 'kelompok' ? 'Berkas kelompok' : 'Berkas CSV'}
+          error={errors.berkas?.message}
+          {...register('berkas')}
+        />
+        {kind === 'kelompok' && (
+          <FileField
+            id="import-anggota"
+            label="Berkas anggota kelompok (opsional)"
+            hint="Kolom wajib: kode_kelompok,nrp"
+            error={errors.anggota?.message}
+            {...register('anggota')}
           />
-          {errors.berkas && (
-            <p id="import-berkas-error" className="text-sm text-red-700">
-              {errors.berkas.message}
-            </p>
-          )}
-        </div>
+        )}
 
         <div className="flex justify-end">
           <button type="submit" disabled={isSubmitting} className={primaryButton}>
@@ -186,7 +263,7 @@ export function Import() {
         </div>
       </form>
 
-      {result && <Report kind={result.kind} report={result.report} />}
+      {result && <Report result={result} />}
     </section>
   )
 }
