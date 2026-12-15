@@ -6,11 +6,6 @@ import { useSession } from '@/store/session'
 import { ROUTE_CHANGE_PASSWORD } from './guards'
 import { ROLE_LABELS } from './menu'
 
-/**
- * Profile button in the header: opens a panel with identity + role,
- * "Ganti sandi", and "Keluar". Closes on outside click, Escape, or navigation.
- * Identity comes from the token's `sub` (label only, decision 2.4).
- */
 export function ProfileMenu() {
   const session = useSession((s) => s.session)
   const logout = useSession((s) => s.logout)
