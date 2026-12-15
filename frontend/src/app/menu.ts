@@ -5,21 +5,14 @@ export interface MenuItem {
   label: string
 }
 
-/**
- * Menu per role, from the screen map (section 4 of the decisions doc).
- * Mitra: home page only, no features. The menu is UI convenience only (FE-04);
- * routes are still guarded by RequireRole and the server is the enforcer.
- */
 export const MENU_BY_ROLE: Record<Peran, readonly MenuItem[]> = {
   koordinator: [
     { to: '/jadwal', label: 'Kalender' },
     { to: '/jadwal/baru', label: 'Jadwalkan' },
-    { to: '/jadwal/slot-kosong', label: 'Slot kosong' },
     { to: '/kelompok/belum-terjadwal', label: 'Belum terjadwal' },
     { to: '/kelompok', label: 'Kelompok' },
     { to: '/ruang', label: 'Ruang' },
     { to: '/jenis-sidang', label: 'Jenis sidang' },
-    // One import page (/impor) with a "Jenis data" select for akun or kelompok.
     { to: '/impor', label: 'Impor' },
   ],
   dosen: [

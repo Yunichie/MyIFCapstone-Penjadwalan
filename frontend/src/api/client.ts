@@ -1,5 +1,3 @@
-// The only place that calls fetch (FE-06). Components use the per-tag
-// functions (auth.ts, schedules.ts, ...), not this module directly.
 import { useSession } from '@/store/session'
 import { ApiError, CODE_NETWORK_ERROR, CODE_UNKNOWN_RESPONSE } from './errors'
 
@@ -11,11 +9,8 @@ type QueryValue = string | number | boolean | readonly string[] | null | undefin
 export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH'
   query?: Record<string, QueryValue>
-  /** JSON body (application/json). */
   json?: unknown
-  /** Raw CSV body (text/csv), for imports. */
   csv?: string
-  /** Only for POST /auth/masuk: no Authorization header, and a 401 does not end the session. */
   skipAuth?: boolean
   signal?: AbortSignal
 }
@@ -122,6 +117,8 @@ async function send(path: string, options: RequestOptions): Promise<Response> {
 
   if (!res.ok) {
     const error = await toApiError(res)
+    // A 400 is usually a frontend bug (malformed body); log it while developing.
+    if (error.status === 400 && import.meta.env.DEV) console.error(`400 ${method} ${path}`, error)
     handleCentrally(error, skipAuth)
     throw error
   }

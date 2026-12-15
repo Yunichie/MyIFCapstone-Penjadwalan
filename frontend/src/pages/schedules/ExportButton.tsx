@@ -19,7 +19,8 @@ export function ExportButton({ jenis }: { jenis: KodeJenis }) {
       // Content-Disposition is not exposed by the server's CORS headers in production.
       link.download = filename ?? `jadwal-${jenis}.csv`
       link.click()
-      URL.revokeObjectURL(url)
+      // Revoking right after click() can cancel the download in some browsers.
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch (e) {
       setError(isApiError(e) && e.status !== 0 && e.status < 500 ? e.pesan : 'Gagal mengunduh CSV. Coba lagi.')
     }
