@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { isApiError } from '@/api/errors'
 import { exportSchedules } from '@/api/schedules'
 import type { KodeJenis } from '@/api/types'
+import { errorMessage } from '@/lib/error-message'
 
 /** GET /jadwal/ekspor as a token-authorized blob download (M6-09). */
 export function ExportButton({ jenis }: { jenis: KodeJenis }) {
@@ -22,7 +22,7 @@ export function ExportButton({ jenis }: { jenis: KodeJenis }) {
       // Revoking right after click() can cancel the download in some browsers.
       setTimeout(() => URL.revokeObjectURL(url), 1000)
     } catch (e) {
-      setError(isApiError(e) && e.status !== 0 && e.status < 500 ? e.pesan : 'Gagal mengunduh CSV. Coba lagi.')
+      setError(errorMessage(e, 'Gagal mengunduh CSV. Coba lagi.'))
     }
   }
 

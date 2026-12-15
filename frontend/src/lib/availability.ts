@@ -1,4 +1,4 @@
-import type { BlokWaktu } from '@/api/types'
+import type { BlokWaktu, Jadwal } from '@/api/types'
 import { HALF_HOURS, minutesOfDay, toWibDateTime, wibDate } from './datetime'
 
 /** A 30-minute slot is keyed by its WIB start: "2026-12-08T09:00". */
@@ -39,4 +39,13 @@ export function slotsToBlocks(slots: Set<string>): BlokWaktu[] {
     }
   }
   return blocks.map((b) => ({ mulai: toWibDateTime(b.date, b.start), selesai: toWibDateTime(b.date, b.end) }))
+}
+/** The 30-minute slots a scheduled defense occupies. */
+export function slotsOf(jadwal: Jadwal): string[] {
+  return [...blocksToSlots([{ mulai: jadwal.mulai, selesai: jadwal.selesai }])]
+}
+
+/** Scheduled defenses that need at least one slot not in `selected` (409 KETERSEDIAAN_DIPAKAI). */
+export function schedulesOutside(schedules: Jadwal[], selected: Set<string>): Jadwal[] {
+  return schedules.filter((j) => slotsOf(j).some((s) => !selected.has(s)))
 }

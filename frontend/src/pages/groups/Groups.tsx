@@ -1,36 +1,24 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
-import { Link, useSearchParams } from 'react-router'
+import { Link } from 'react-router'
 import { listGroups } from '@/api/groups'
 import { queryKeys } from '@/api/query-keys'
 import { LoadError } from '@/components/LoadError'
 import { Pagination } from '@/components/Pagination'
+import { usePageParams } from '@/hooks/usePageParams'
+import { linkClass } from '@/lib/styles'
 
 const smallButton =
   'inline-block rounded border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium whitespace-nowrap hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue'
-const linkClass = 'font-medium text-brand-blue underline hover:text-brand-navy'
-
-function readPositiveInt(value: string | null, fallback: number, max = Infinity): number {
-  const n = Number(value)
-  return Number.isInteger(n) && n >= 1 ? Math.min(n, max) : fallback
-}
 
 /** /kelompok: all imported groups with their supervisor and members (M6-02). */
 export function Groups() {
-  const [searchParams, setSearchParams] = useSearchParams()
-  const halaman = readPositiveInt(searchParams.get('halaman'), 1)
-  const perHalaman = readPositiveInt(searchParams.get('per_halaman'), 20, 100)
+  const { halaman, perHalaman, setPage } = usePageParams()
 
   const query = useQuery({
     queryKey: queryKeys.groupList({ halaman, per_halaman: perHalaman }),
     queryFn: ({ signal }) => listGroups({ halaman, per_halaman: perHalaman }, signal),
     placeholderData: keepPreviousData,
   })
-
-  const changePage = (next: number) => {
-    const params = new URLSearchParams(searchParams)
-    params.set('halaman', String(next))
-    setSearchParams(params)
-  }
 
   return (
     <section aria-labelledby="groups-title">
@@ -106,7 +94,7 @@ export function Groups() {
               halaman={query.data.halaman}
               perHalaman={query.data.per_halaman}
               total={query.data.total}
-              onChange={changePage}
+              onChange={setPage}
             />
           </>
         )}

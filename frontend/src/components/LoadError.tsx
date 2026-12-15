@@ -1,11 +1,8 @@
-import { isApiError } from '@/api/errors'
+import { errorMessage } from '@/lib/error-message'
 
 /** "Gagal memuat data" state (FE-08), following the error-screen wireframe. */
 export function LoadError({ error, onRetry }: { error: unknown; onRetry: () => void }) {
-  const message =
-    isApiError(error) && error.status !== 0 && error.status < 500
-      ? error.pesan
-      : 'Periksa koneksi Anda lalu coba lagi.'
+  const message = errorMessage(error, 'Periksa koneksi Anda lalu coba lagi.')
 
   return (
     <div role="alert" className="mx-auto max-w-md rounded-lg border border-slate-200 bg-white p-6 text-center">

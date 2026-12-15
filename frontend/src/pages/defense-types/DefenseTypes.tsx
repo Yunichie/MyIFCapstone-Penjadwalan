@@ -2,16 +2,18 @@ import { useState } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { configureDefenseType, listDefenseTypes } from '@/api/defense-types'
+import { useQueryClient } from '@tanstack/react-query'
+import { configureDefenseType } from '@/api/defense-types'
 import { isApiError } from '@/api/errors'
 import { queryKeys } from '@/api/query-keys'
 import type { JenisSidang } from '@/api/types'
 import { LoadError } from '@/components/LoadError'
 import { TextField } from '@/components/TextField'
+import { useDefenseTypes } from '@/hooks/useDefenseTypes'
 import { WORK_END_MINUTES, WORK_START_MINUTES } from '@/lib/datetime'
 import { JENIS_LABELS } from '@/lib/defense'
 import { applyServerErrors } from '@/lib/form-errors'
+import { primaryButton } from '@/lib/styles'
 
 const REQUIRED = 'Wajib diisi'
 const defenseTypeSchema = z
@@ -35,9 +37,6 @@ const FIELDS = ['jendela_mulai', 'jendela_selesai', 'durasi_menit', 'panel_min',
 
 // Every multiple of 30 that fits inside one working day.
 const DURATIONS = Array.from({ length: (WORK_END_MINUTES - WORK_START_MINUTES) / 30 }, (_, i) => (i + 1) * 30)
-
-const primaryButton =
-  'rounded bg-brand-navy px-4 py-2 text-sm font-medium text-white hover:bg-brand-navy-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue disabled:cursor-not-allowed disabled:bg-slate-400'
 
 function toValues(type: JenisSidang): DefenseTypeValues {
   return {
@@ -167,10 +166,7 @@ function DefenseTypeCard({ type }: { type: JenisSidang }) {
 
 /** /jenis-sidang: date window, duration, and panel size per defense type (M6-01). */
 export function DefenseTypes() {
-  const query = useQuery({
-    queryKey: queryKeys.defenseTypes,
-    queryFn: ({ signal }) => listDefenseTypes(signal),
-  })
+  const query = useDefenseTypes()
 
   return (
     <section aria-labelledby="defense-types-title">

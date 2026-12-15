@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
-import { listDefenseTypes } from '@/api/defense-types'
 import { listUnscheduledGroups } from '@/api/groups'
 import { queryKeys } from '@/api/query-keys'
-import { listRooms } from '@/api/rooms'
 import { LoadError } from '@/components/LoadError'
+import { useActiveRooms } from '@/hooks/useActiveRooms'
+import { useDefenseTypes } from '@/hooks/useDefenseTypes'
 import { parseJenis } from '@/lib/defense'
 import { GROUP_OPTIONS_PARAMS } from './schedule-schema'
 import { ScheduleForm } from './ScheduleForm'
@@ -23,14 +23,8 @@ export function NewSchedule() {
     queryKey: queryKeys.unscheduledGroups({ jenis, ...GROUP_OPTIONS_PARAMS }),
     queryFn: ({ signal }) => listUnscheduledGroups({ jenis, ...GROUP_OPTIONS_PARAMS }, signal),
   })
-  const defenseTypes = useQuery({
-    queryKey: queryKeys.defenseTypes,
-    queryFn: ({ signal }) => listDefenseTypes(signal),
-  })
-  const rooms = useQuery({
-    queryKey: queryKeys.activeRooms,
-    queryFn: ({ signal }) => listRooms({ aktif: true }, signal),
-  })
+  const defenseTypes = useDefenseTypes()
+  const rooms = useActiveRooms()
 
   const queries = [groups, defenseTypes, rooms]
   const failed = queries.find((q) => q.isError)

@@ -5,6 +5,7 @@ import { queryKeys } from '@/api/query-keys'
 import type { Jadwal, KodeJenis } from '@/api/types'
 import { LoadError } from '@/components/LoadError'
 import { Pagination } from '@/components/Pagination'
+import { usePageParams } from '@/hooks/usePageParams'
 import { formatDate, formatTime } from '@/lib/datetime'
 import { JENIS_LABELS, JENIS_OPTIONS, parseJenis } from '@/lib/defense'
 
@@ -13,18 +14,12 @@ export interface ScheduledState {
   scheduled?: Jadwal
 }
 
-function readPositiveInt(value: string | null, fallback: number, max = Infinity): number {
-  const n = Number(value)
-  return Number.isInteger(n) && n >= 1 ? Math.min(n, max) : fallback
-}
-
 /** Groups without a scheduled defense for one type (M6-10). Filters and page live in the query string (FE-08). */
 export function UnscheduledGroups() {
   const [searchParams, setSearchParams] = useSearchParams()
   const location = useLocation()
   const jenis = parseJenis(searchParams.get('jenis'))
-  const halaman = readPositiveInt(searchParams.get('halaman'), 1)
-  const perHalaman = readPositiveInt(searchParams.get('per_halaman'), 20, 100)
+  const { halaman, perHalaman, setPage } = usePageParams()
   const scheduled = (location.state as ScheduledState | null)?.scheduled
 
   const query = useQuery({
@@ -33,10 +28,10 @@ export function UnscheduledGroups() {
     placeholderData: keepPreviousData,
   })
 
-  const update = (next: { jenis?: KodeJenis; halaman?: number }) => {
+  const changeJenis = (next: KodeJenis) => {
     const params = new URLSearchParams(searchParams)
-    if (next.jenis) params.set('jenis', next.jenis)
-    params.set('halaman', String(next.halaman ?? 1))
+    params.set('jenis', next)
+    params.set('halaman', '1')
     setSearchParams(params)
   }
 
@@ -60,7 +55,7 @@ export function UnscheduledGroups() {
         <select
           id="unscheduled-jenis"
           value={jenis}
-          onChange={(e) => update({ jenis: parseJenis(e.target.value) })}
+          onChange={(e) => changeJenis(parseJenis(e.target.value))}
           className="rounded border border-slate-400 bg-white px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-blue"
         >
           {JENIS_OPTIONS.map((j) => (
@@ -128,7 +123,7 @@ export function UnscheduledGroups() {
               halaman={query.data.halaman}
               perHalaman={query.data.per_halaman}
               total={query.data.total}
-              onChange={(h) => update({ halaman: h })}
+              onChange={setPage}
             />
           </>
         )}

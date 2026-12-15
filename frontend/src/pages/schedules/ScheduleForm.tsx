@@ -10,7 +10,9 @@ import type { HalamanKelompok, JadwalBaru, JenisSidang, Kelompok, KodeJenis, Rua
 import { CloseIcon } from '@/components/icons'
 import { formatDateOnly, formatTime, toWibDateTime, workingDays } from '@/lib/datetime'
 import { JENIS_LABELS, JENIS_OPTIONS } from '@/lib/defense'
+import { errorMessage } from '@/lib/error-message'
 import { applyServerErrors } from '@/lib/form-errors'
+import { secondaryButton } from '@/lib/styles'
 import type { ScheduledState } from '@/pages/groups/UnscheduledGroups'
 import { ConflictNotice } from './ConflictNotice'
 import {
@@ -36,8 +38,6 @@ const inputClass =
   'block w-full rounded border bg-white px-3 py-2 text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-blue'
 const primaryButton =
   'rounded bg-brand-navy px-4 py-2 font-medium text-white hover:bg-brand-navy-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue disabled:cursor-not-allowed disabled:bg-slate-400'
-const secondaryButton =
-  'rounded border border-slate-300 bg-white px-4 py-2 text-sm font-medium hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue disabled:cursor-not-allowed disabled:opacity-50'
 
 function FieldError({ id, message }: { id: string; message?: string }) {
   if (!message) return null
@@ -369,7 +369,7 @@ export function ScheduleForm({ jenis, initialGroup, groups, rooms, defenseType, 
         {search && slots.isError && !slotSearchConflict && (
           <div role="alert" className="flex flex-wrap items-center gap-3 rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
             <span>
-              {isApiError(slots.error) && slots.error.status !== 0 ? slots.error.pesan : 'Tidak dapat terhubung ke server'}
+              {errorMessage(slots.error)}
             </span>
             <button type="button" onClick={() => void slots.refetch()} className={secondaryButton}>
               Coba lagi

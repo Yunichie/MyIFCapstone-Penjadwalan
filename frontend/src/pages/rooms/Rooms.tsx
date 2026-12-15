@@ -5,10 +5,9 @@ import { queryKeys } from '@/api/query-keys'
 import { listRooms } from '@/api/rooms'
 import type { Ruang } from '@/api/types'
 import { LoadError } from '@/components/LoadError'
+import { primaryButton } from '@/lib/styles'
 import { RoomDialog } from './RoomDialog'
 
-const primaryButton =
-  'rounded bg-brand-navy px-4 py-2 text-sm font-medium text-white hover:bg-brand-navy-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue'
 const smallButton =
   'rounded border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue'
 

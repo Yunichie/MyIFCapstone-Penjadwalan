@@ -1,8 +1,6 @@
-import { useState } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useParams, useSearchParams } from 'react-router'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, useParams } from 'react-router'
 import { getRoomAvailability, replaceRoomAvailability } from '@/api/availability'
-import { isApiError } from '@/api/errors'
 import { queryKeys } from '@/api/query-keys'
 import { listSchedules } from '@/api/schedules'
 import type { Jadwal } from '@/api/types'
@@ -10,19 +8,13 @@ import { AvailabilityGrid, AvailabilityLegend } from '@/components/AvailabilityG
 import { BackLink } from '@/components/BackLink'
 import { LoadError } from '@/components/LoadError'
 import { WeekNav } from '@/components/WeekNav'
-import { blocksToSlots, slotKey, slotsToBlocks } from '@/lib/availability'
-import { addDays, formatDate, formatTime, HALF_HOURS, isIsoDate, mondayOf, todayWib, wibDate } from '@/lib/datetime'
+import { useAvailabilityDraft } from '@/hooks/useAvailabilityDraft'
+import { useWeekParams } from '@/hooks/useWeekParams'
+import { schedulesOutside, slotKey, slotsOf, slotsToBlocks } from '@/lib/availability'
+import { formatDate, formatTime, HALF_HOURS, mondayOf, wibDate } from '@/lib/datetime'
 import { JENIS_LABELS } from '@/lib/defense'
-
-const primaryButton =
-  'rounded bg-brand-navy px-4 py-2 text-sm font-medium text-white hover:bg-brand-navy-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue disabled:cursor-not-allowed disabled:bg-slate-400'
-const secondaryButton =
-  'rounded border border-slate-300 bg-white px-4 py-2 text-sm font-medium hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue disabled:cursor-not-allowed disabled:opacity-50'
-const linkClass = 'font-medium text-brand-blue underline hover:text-brand-navy'
-
-function slotsOf(jadwal: Jadwal): string[] {
-  return [...blocksToSlots([{ mulai: jadwal.mulai, selesai: jadwal.selesai }])]
-}
+import { errorMessage } from '@/lib/error-message'
+import { linkClass, primaryButton, secondaryButton } from '@/lib/styles'
 
 interface UsageNoticeProps {
   kode: string
@@ -88,79 +80,37 @@ function UsageNotice({ kode, status, conflicts, serverMessage, onShowWeek }: Usa
 /** /ruang/:kode/ketersediaan: weekly grid of room availability blocks (M6-12). */
 export function RoomAvailability() {
   const kode = useParams().kode ?? ''
-  const [searchParams, setSearchParams] = useSearchParams()
-  const mingguParam = searchParams.get('minggu')
-  const monday = isIsoDate(mingguParam) ? mondayOf(mingguParam) : mondayOf(todayWib())
-  const days = [0, 1, 2, 3, 4].map((i) => addDays(monday, i))
-
+  // Room availability has no defense type, so the default is the current week.
+  const { monday, days, setWeek } = useWeekParams()
   const queryClient = useQueryClient()
-  const [draft, setDraft] = useState<Set<string> | null>(null)
-  const [message, setMessage] = useState<string | null>(null)
-  const [inUse, setInUse] = useState<string | null>(null)
 
   const query = useQuery({
     queryKey: queryKeys.roomAvailability(kode),
     queryFn: ({ signal }) => getRoomAvailability(kode, signal),
   })
   const scheduleParams = { kode_ruang: kode, status: 'terjadwal' as const, per_halaman: 100 }
+  const draft = useAvailabilityDraft({
+    saved: query.data?.blok,
+    save: (slots) => replaceRoomAvailability(kode, { blok: slotsToBlocks(slots) }),
+    onSaved: (data) => {
+      queryClient.setQueryData(queryKeys.roomAvailability(kode), data)
+      void queryClient.invalidateQueries({ queryKey: queryKeys.schedules })
+    },
+    savedMessage: `Ketersediaan ruang ${kode} disimpan.`,
+    onInUse: () => void queryClient.invalidateQueries({ queryKey: queryKeys.scheduleList(scheduleParams) }),
+  })
   const roomSchedules = useQuery({
     queryKey: queryKeys.scheduleList(scheduleParams),
     queryFn: ({ signal }) => listSchedules(scheduleParams, signal),
-    enabled: inUse !== null,
-  })
-  const mutation = useMutation({
-    mutationFn: (slots: Set<string>) => replaceRoomAvailability(kode, { blok: slotsToBlocks(slots) }),
-    onSuccess: (data) => {
-      queryClient.setQueryData(queryKeys.roomAvailability(kode), data)
-      void queryClient.invalidateQueries({ queryKey: queryKeys.schedules })
-      setDraft(null)
-      setInUse(null)
-      setMessage(`Ketersediaan ruang ${kode} disimpan.`)
-    },
-    onError: (error) => {
-      if (isApiError(error) && error.kode === 'KETERSEDIAAN_DIPAKAI') {
-        setInUse(error.pesan)
-        void queryClient.invalidateQueries({ queryKey: queryKeys.scheduleList(scheduleParams) })
-      }
-    },
+    enabled: draft.inUse !== null,
   })
 
-  const saved = query.data ? blocksToSlots(query.data.blok) : new Set<string>()
-  const selected = draft ?? saved
-  const conflicts =
-    inUse !== null ? (roomSchedules.data?.data ?? []).filter((j) => slotsOf(j).some((s) => !selected.has(s))) : []
+  const { selected, inUse } = draft
+  const conflicts = inUse !== null ? schedulesOutside(roomSchedules.data?.data ?? [], selected) : []
   const conflictSlots = new Set(conflicts.flatMap(slotsOf))
-
-  const toggle = (key: string) => {
-    const next = new Set(selected)
-    if (next.has(key)) next.delete(key)
-    else next.add(key)
-    setDraft(next)
-    setMessage(null)
-    mutation.reset()
-  }
-
   const weekSlots = days.flatMap((day) => HALF_HOURS.map((time) => slotKey(day, time)))
   const weekFull = weekSlots.every((key) => selected.has(key))
 
-  const toggleWeek = () => {
-    const next = new Set(selected)
-    for (const key of weekSlots) {
-      if (weekFull) next.delete(key)
-      else next.add(key)
-    }
-    setDraft(next)
-    setMessage(null)
-    mutation.reset()
-  }
-
-  const changeWeek = (next: string) => {
-    const params = new URLSearchParams(searchParams)
-    params.set('minggu', next)
-    setSearchParams(params)
-  }
-
-  const otherError = mutation.isError && inUse === null
   const backLabel = 'Kembali ke daftar ruang'
 
   return (
@@ -181,9 +131,9 @@ export function RoomAvailability() {
           <LoadError error={query.error} onRetry={() => void query.refetch()} />
         ) : (
           <div className="space-y-3">
-            {message && (
+            {draft.message && (
               <p role="status" className="rounded border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-900">
-                {message}
+                {draft.message}
               </p>
             )}
             {inUse !== null && (
@@ -192,19 +142,17 @@ export function RoomAvailability() {
                 status={roomSchedules.status}
                 conflicts={conflicts}
                 serverMessage={inUse}
-                onShowWeek={changeWeek}
+                onShowWeek={setWeek}
               />
             )}
-            {otherError && (
+            {draft.saveError && (
               <p role="alert" className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
-                {isApiError(mutation.error) && mutation.error.status !== 0 && mutation.error.status < 500
-                  ? mutation.error.pesan
-                  : 'Tidak dapat terhubung ke server. Periksa koneksi lalu coba lagi.'}
+                {errorMessage(draft.saveError)}
               </p>
             )}
             {selected.size === 0 && (
               <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-                {draft
+                {draft.draft
                   ? 'Bila disimpan tanpa blok, ruang dianggap tersedia di seluruh jam kerja.'
                   : 'Ruang ini belum punya blok ketersediaan, jadi dianggap tersedia di seluruh jam kerja.'}
               </p>
@@ -212,8 +160,8 @@ export function RoomAvailability() {
 
             <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 bg-white p-3">
               <div className="flex flex-wrap items-center gap-3">
-                <WeekNav monday={monday} onChange={changeWeek} />
-                <button type="button" onClick={toggleWeek} disabled={mutation.isPending} className={secondaryButton}>
+                <WeekNav monday={monday} onChange={setWeek} />
+                <button type="button" onClick={() => draft.toggleAll(weekSlots)} disabled={draft.saving} className={secondaryButton}>
                   {weekFull ? 'Kosongkan minggu ini' : 'Pilih semua minggu ini'}
                 </button>
               </div>
@@ -226,31 +174,27 @@ export function RoomAvailability() {
               days={days}
               selected={selected}
               conflicts={conflictSlots}
-              onToggle={toggle}
-              disabled={mutation.isPending}
+              onToggle={draft.toggle}
+              disabled={draft.saving}
             />
 
             <div className="flex flex-wrap items-center justify-end gap-2">
-              {draft && <p className="mr-auto text-sm text-slate-700">Ada perubahan yang belum disimpan.</p>}
+              {draft.draft && <p className="mr-auto text-sm text-slate-700">Ada perubahan yang belum disimpan.</p>}
               <button
                 type="button"
-                disabled={!draft || mutation.isPending}
-                onClick={() => {
-                  setDraft(null)
-                  setInUse(null)
-                  mutation.reset()
-                }}
+                disabled={!draft.draft || draft.saving}
+                onClick={draft.discard}
                 className={secondaryButton}
               >
                 Batalkan perubahan
               </button>
               <button
                 type="button"
-                disabled={!draft || mutation.isPending}
-                onClick={() => draft && mutation.mutate(draft)}
+                disabled={!draft.draft || draft.saving}
+                onClick={draft.submit}
                 className={primaryButton}
               >
-                {mutation.isPending ? 'Menyimpan…' : 'Simpan'}
+                {draft.saving ? 'Menyimpan…' : 'Simpan'}
               </button>
             </div>
           </div>

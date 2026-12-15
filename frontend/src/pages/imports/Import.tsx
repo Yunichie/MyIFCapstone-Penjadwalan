@@ -4,10 +4,11 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
-import { isApiError } from '@/api/errors'
 import { importAccounts, importGroups } from '@/api/imports'
 import { queryKeys } from '@/api/query-keys'
 import type { LaporanImpor } from '@/api/types'
+import { errorMessage } from '@/lib/error-message'
+import { primaryButton } from '@/lib/styles'
 import { ImportFormatError, readRooms, toAccountCsv, toGroupCsv } from './converters'
 import { importRooms } from './import-rooms'
 
@@ -61,14 +62,10 @@ interface Result {
 
 const inputClass =
   'block w-full rounded border bg-white px-3 py-2 text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-blue'
-const primaryButton =
-  'rounded bg-brand-navy px-4 py-2 text-sm font-medium text-white hover:bg-brand-navy-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue disabled:cursor-not-allowed disabled:bg-slate-400'
 
-function errorMessage(error: unknown): string {
+function importErrorMessage(error: unknown): string {
   if (error instanceof ImportFormatError) return error.message
-  return isApiError(error) && error.status !== 0 && error.status < 500
-    ? error.pesan
-    : 'Tidak dapat terhubung ke server. Periksa koneksi lalu coba lagi.'
+  return errorMessage(error)
 }
 
 interface FileFieldProps extends UseFormRegisterReturn {
@@ -187,7 +184,7 @@ export function Import() {
         void queryClient.invalidateQueries({ queryKey: queryKeys.rooms })
         void queryClient.invalidateQueries({ queryKey: queryKeys.schedules })
         setResult({ kind: 'ruang', report: outcome.report })
-        if (outcome.error) setFormError(`Impor berhenti di baris ${outcome.stoppedAt}. ${errorMessage(outcome.error)}`)
+        if (outcome.error) setFormError(`Impor berhenti di baris ${outcome.stoppedAt}. ${importErrorMessage(outcome.error)}`)
         return
       }
       let report: LaporanImpor
@@ -200,7 +197,7 @@ export function Import() {
       }
       setResult({ kind: values.jenis, report })
     } catch (error) {
-      setFormError(errorMessage(error))
+      setFormError(importErrorMessage(error))
     }
   }
 

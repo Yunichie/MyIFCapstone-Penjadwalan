@@ -1,34 +1,23 @@
 import { useState } from 'react'
 import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router'
-import { listDefenseTypes } from '@/api/defense-types'
 import { listUnscheduledGroups } from '@/api/groups'
 import { queryKeys } from '@/api/query-keys'
-import { listRooms } from '@/api/rooms'
 import { listSchedules } from '@/api/schedules'
 import type { Jadwal, JenisSidang, KodeJenis, Ruang } from '@/api/types'
 import { LoadError } from '@/components/LoadError'
-import { addDays, formatWeekRange, isIsoDate, mondayOf, todayWib } from '@/lib/datetime'
+import { WeekNav } from '@/components/WeekNav'
+import { useActiveRooms } from '@/hooks/useActiveRooms'
+import { useDefenseTypes } from '@/hooks/useDefenseTypes'
+import { useWeekParams } from '@/hooks/useWeekParams'
+import { addDays } from '@/lib/datetime'
 import { JENIS_LABELS, JENIS_OPTIONS, parseJenis } from '@/lib/defense'
+import { selectClass } from '@/lib/styles'
 import { ExportButton } from './ExportButton'
 import { ScheduleDialog } from './ScheduleDialog'
 import { WeekGrid } from './WeekGrid'
 
 const SIDEBAR_PARAMS = { halaman: 1, per_halaman: 10 }
-
-const selectClass =
-  'rounded border border-slate-400 bg-white px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-blue'
-const navButton =
-  'rounded border border-slate-300 bg-white px-3 py-1.5 text-sm hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue'
-
-/** Without ?minggu=, open the current week, or the first week of the defense window when today is outside it. */
-function defaultMonday(defenseType?: JenisSidang): string {
-  const today = todayWib()
-  if (defenseType && (today < defenseType.jendela_mulai || today > defenseType.jendela_selesai)) {
-    return mondayOf(defenseType.jendela_mulai)
-  }
-  return mondayOf(today)
-}
 
 function UnscheduledPanel({ jenis }: { jenis: KodeJenis }) {
   const query = useQuery({
@@ -164,33 +153,15 @@ function WeekView({ jenis, monday, kodeRuang, defenseType, rooms }: WeekViewProp
 /** /jadwal: weekly calendar Monday–Friday 07:00–20:00 (M6-08) with move/cancel (M6-06) and CSV export (M6-09). */
 export function Calendar() {
   const [searchParams, setSearchParams] = useSearchParams()
-  const jenis = parseJenis(searchParams.get('jenis'))
   const kodeRuang = searchParams.get('ruang') ?? ''
-  const mingguParam = searchParams.get('minggu')
+  const defenseTypes = useDefenseTypes()
+  const rooms = useActiveRooms()
+  const { jenis, defenseType, monday, setJenis, setWeek } = useWeekParams(defenseTypes.data?.data)
 
-  const defenseTypes = useQuery({
-    queryKey: queryKeys.defenseTypes,
-    queryFn: ({ signal }) => listDefenseTypes(signal),
-  })
-  const rooms = useQuery({
-    queryKey: queryKeys.activeRooms,
-    queryFn: ({ signal }) => listRooms({ aktif: true }, signal),
-  })
-
-  const defenseType = defenseTypes.data?.data.find((t) => t.kode === jenis)
-  const monday = isIsoDate(mingguParam) ? mondayOf(mingguParam) : defaultMonday(defenseType)
-
-  const update = (next: { jenis?: KodeJenis; ruang?: string; minggu?: string }) => {
+  const setRoom = (ruang: string) => {
     const params = new URLSearchParams(searchParams)
-    if (next.jenis) {
-      params.set('jenis', next.jenis)
-      params.delete('minggu')
-    }
-    if (next.ruang !== undefined) {
-      if (next.ruang) params.set('ruang', next.ruang)
-      else params.delete('ruang')
-    }
-    if (next.minggu) params.set('minggu', next.minggu)
+    if (ruang) params.set('ruang', ruang)
+    else params.delete('ruang')
     setSearchParams(params)
   }
 
@@ -223,7 +194,7 @@ export function Calendar() {
               <select
                 id="calendar-jenis"
                 value={jenis}
-                onChange={(e) => update({ jenis: parseJenis(e.target.value) })}
+                onChange={(e) => setJenis(parseJenis(e.target.value))}
                 className={selectClass}
               >
                 {JENIS_OPTIONS.map((j) => (
@@ -240,7 +211,7 @@ export function Calendar() {
               <select
                 id="calendar-ruang"
                 value={kodeRuang}
-                onChange={(e) => update({ ruang: e.target.value })}
+                onChange={(e) => setRoom(e.target.value)}
                 className={selectClass}
               >
                 <option value="">Semua</option>
@@ -254,27 +225,7 @@ export function Calendar() {
                 )}
               </select>
             </div>
-            <nav aria-label="Minggu" className="flex items-center gap-2">
-              <button
-                type="button"
-                aria-label="Minggu sebelumnya"
-                onClick={() => update({ minggu: addDays(monday, -7) })}
-                className={navButton}
-              >
-                ‹
-              </button>
-              <span className="min-w-36 text-center text-sm font-medium" aria-live="polite">
-                {formatWeekRange(monday)}
-              </span>
-              <button
-                type="button"
-                aria-label="Minggu berikutnya"
-                onClick={() => update({ minggu: addDays(monday, 7) })}
-                className={navButton}
-              >
-                ›
-              </button>
-            </nav>
+            <WeekNav monday={monday} onChange={setWeek} />
             <div className="ml-auto">
               <ExportButton jenis={jenis} />
             </div>

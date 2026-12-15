@@ -6,11 +6,9 @@ import type { KodeJenis } from '@/api/types'
 import { LoadError } from '@/components/LoadError'
 import { ReminderBanner } from '@/components/ReminderBanner'
 import { JENIS_LABELS, JENIS_OPTIONS } from '@/lib/defense'
+import { selectClass } from '@/lib/styles'
 import { useSession } from '@/store/session'
 import { ScheduleCard, UnscheduledCard } from './ScheduleCard'
-
-const selectClass =
-  'rounded border border-slate-400 bg-white px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-blue'
 
 /** /jadwal/saya: mahasiswa see their group's defenses, dosen the defenses they examine (M6-08, M6-11). */
 export function MySchedules() {

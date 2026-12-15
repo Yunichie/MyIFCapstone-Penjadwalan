@@ -1,29 +1,19 @@
-import { useState, type ReactNode } from 'react'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useSearchParams } from 'react-router'
-import { listDefenseTypes } from '@/api/defense-types'
-import { isApiError } from '@/api/errors'
+import type { ReactNode } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { queryKeys } from '@/api/query-keys'
 import { getMySchedules } from '@/api/schedules'
-import type { BlokWaktu, Jadwal, KetersediaanGanti, KodeJenis } from '@/api/types'
+import type { BlokWaktu, KetersediaanGanti, KodeJenis } from '@/api/types'
 import { AvailabilityGrid, AvailabilityLegend } from '@/components/AvailabilityGrid'
 import { LoadError } from '@/components/LoadError'
 import { WeekNav } from '@/components/WeekNav'
-import { blocksToSlots, slotKey, slotsToBlocks } from '@/lib/availability'
-import { addDays, formatDate, formatDateOnly, formatTime, HALF_HOURS, isIsoDate, mondayOf, todayWib, wibDate } from '@/lib/datetime'
+import { useAvailabilityDraft } from '@/hooks/useAvailabilityDraft'
+import { useDefenseTypes } from '@/hooks/useDefenseTypes'
+import { useWeekParams } from '@/hooks/useWeekParams'
+import { schedulesOutside, slotKey, slotsOf, slotsToBlocks } from '@/lib/availability'
+import { formatDate, formatDateOnly, formatTime, HALF_HOURS, mondayOf, wibDate } from '@/lib/datetime'
 import { JENIS_LABELS, JENIS_OPTIONS, parseJenis } from '@/lib/defense'
-
-const primaryButton =
-  'rounded bg-brand-navy px-4 py-2 text-sm font-medium text-white hover:bg-brand-navy-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue disabled:cursor-not-allowed disabled:bg-slate-400'
-const secondaryButton =
-  'rounded border border-slate-300 bg-white px-4 py-2 text-sm font-medium hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue disabled:cursor-not-allowed disabled:opacity-50'
-const selectClass =
-  'rounded border border-slate-400 bg-white px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-blue disabled:cursor-not-allowed disabled:bg-slate-100'
-const linkClass = 'font-medium text-brand-blue underline hover:text-brand-navy'
-
-function slotsOf(jadwal: Jadwal): string[] {
-  return [...blocksToSlots([{ mulai: jadwal.mulai, selesai: jadwal.selesai }])]
-}
+import { errorMessage } from '@/lib/error-message'
+import { linkClass, primaryButton, secondaryButton, selectClass } from '@/lib/styles'
 
 export interface AvailabilityEditorProps {
   id: string
@@ -43,101 +33,42 @@ export interface AvailabilityEditorProps {
 /** Weekly grid editor for the logged-in user's own availability per defense type (M6-03, M6-13). */
 export function AvailabilityEditor(props: AvailabilityEditorProps) {
   const { id, title, queryKey, load, save, savedMessage, emptyNotice, conflictHint, top, aside } = props
-  const [searchParams, setSearchParams] = useSearchParams()
-  const jenis = parseJenis(searchParams.get('jenis'))
-  const mingguParam = searchParams.get('minggu')
-
   const queryClient = useQueryClient()
-  const [draft, setDraft] = useState<Set<string> | null>(null)
-  const [message, setMessage] = useState<string | null>(null)
-  const [inUse, setInUse] = useState<string | null>(null)
-
-  const defenseTypes = useQuery({ queryKey: queryKeys.defenseTypes, queryFn: ({ signal }) => listDefenseTypes(signal) })
-  const query = useQuery({ queryKey: queryKey(jenis), queryFn: ({ signal }) => load(jenis, signal) })
-  const mySchedules = useQuery({
-    queryKey: queryKeys.mySchedules,
-    queryFn: ({ signal }) => getMySchedules({}, signal),
-    enabled: inUse !== null,
-  })
-
-  const defenseType = defenseTypes.data?.data.find((t) => t.kode === jenis)
+  const defenseTypes = useDefenseTypes()
+  const { jenis, defenseType, monday, days, setJenis, setWeek } = useWeekParams(defenseTypes.data?.data)
   const inWindow = (day: string) =>
     !!defenseType && day >= defenseType.jendela_mulai && day <= defenseType.jendela_selesai
 
-  const mutation = useMutation({
+  const query = useQuery({ queryKey: queryKey(jenis), queryFn: ({ signal }) => load(jenis, signal) })
+  const draft = useAvailabilityDraft({
+    saved: query.data?.blok,
     // Slots outside the window cannot be saved (the server rejects them), so they are dropped.
-    mutationFn: (slots: Set<string>) =>
-      save(jenis, { blok: slotsToBlocks(new Set([...slots].filter((key) => inWindow(key.slice(0, 10))))) }),
-    onSuccess: (data) => {
-      queryClient.setQueryData(queryKey(jenis), data)
-      setDraft(null)
-      setInUse(null)
-      setMessage(savedMessage)
-    },
-    onError: (error) => {
-      if (isApiError(error) && error.kode === 'KETERSEDIAAN_DIPAKAI') {
-        setInUse(error.pesan)
-        void queryClient.invalidateQueries({ queryKey: queryKeys.mySchedules })
-      }
-    },
+    save: (slots) => save(jenis, { blok: slotsToBlocks(new Set([...slots].filter((key) => inWindow(key.slice(0, 10))))) }),
+    onSaved: (data) => queryClient.setQueryData(queryKey(jenis), data),
+    savedMessage,
+    onInUse: () => void queryClient.invalidateQueries({ queryKey: queryKeys.mySchedules }),
+  })
+  const mySchedules = useQuery({
+    queryKey: queryKeys.mySchedules,
+    queryFn: ({ signal }) => getMySchedules({}, signal),
+    enabled: draft.inUse !== null,
   })
 
-  const today = todayWib()
-  const monday = isIsoDate(mingguParam)
-    ? mondayOf(mingguParam)
-    : defenseType && (today < defenseType.jendela_mulai || today > defenseType.jendela_selesai)
-      ? mondayOf(defenseType.jendela_mulai)
-      : mondayOf(today)
-  const days = [0, 1, 2, 3, 4].map((i) => addDays(monday, i))
+  const { selected, inUse } = draft
   const closedDays = new Set(days.filter((d) => !inWindow(d)))
-
-  const saved = query.data ? blocksToSlots(query.data.blok) : new Set<string>()
-  const selected = draft ?? saved
   const conflicts =
-    inUse !== null
-      ? (mySchedules.data?.data ?? []).filter((j) => j.jenis === jenis && slotsOf(j).some((s) => !selected.has(s)))
-      : []
+    inUse !== null ? schedulesOutside((mySchedules.data?.data ?? []).filter((j) => j.jenis === jenis), selected) : []
   const conflictSlots = new Set(conflicts.flatMap(slotsOf))
-
-  const edit = (next: Set<string>) => {
-    setDraft(next)
-    setMessage(null)
-    mutation.reset()
-  }
-
-  const toggle = (key: string) => {
-    const next = new Set(selected)
-    if (next.has(key)) next.delete(key)
-    else next.add(key)
-    edit(next)
-  }
 
   const weekSlots = days.filter(inWindow).flatMap((day) => HALF_HOURS.map((time) => slotKey(day, time)))
   const weekFull = weekSlots.every((key) => selected.has(key))
-  const toggleWeek = () => {
-    const next = new Set(selected)
-    for (const key of weekSlots) {
-      if (weekFull) next.delete(key)
-      else next.add(key)
-    }
-    edit(next)
-  }
 
-  const update = (next: { jenis?: KodeJenis; minggu?: string }) => {
-    const params = new URLSearchParams(searchParams)
-    if (next.jenis) {
-      params.set('jenis', next.jenis)
-      params.delete('minggu')
-      setMessage(null)
-      setInUse(null)
-      mutation.reset()
-    }
-    if (next.minggu) params.set('minggu', next.minggu)
-    setSearchParams(params)
+  const changeJenis = (next: KodeJenis) => {
+    draft.resetStatus()
+    setJenis(next)
   }
 
   const failed = [query, defenseTypes].find((q) => q.isError)
-  const otherError = mutation.isError && inUse === null
 
   return (
     <section aria-labelledby={`${id}-title`} className="space-y-4">
@@ -154,9 +85,9 @@ export function AvailabilityEditor(props: AvailabilityEditorProps) {
           <select
             id={`${id}-jenis`}
             value={jenis}
-            disabled={!!draft || mutation.isPending}
-            aria-describedby={draft ? `${id}-jenis-hint` : undefined}
-            onChange={(e) => update({ jenis: parseJenis(e.target.value) })}
+            disabled={!!draft.draft || draft.saving}
+            aria-describedby={draft.draft ? `${id}-jenis-hint` : undefined}
+            onChange={(e) => changeJenis(parseJenis(e.target.value))}
             className={selectClass}
           >
             {JENIS_OPTIONS.map((j) => (
@@ -166,16 +97,16 @@ export function AvailabilityEditor(props: AvailabilityEditorProps) {
             ))}
           </select>
         </div>
-        <WeekNav monday={monday} onChange={(m) => update({ minggu: m })} />
+        <WeekNav monday={monday} onChange={setWeek} />
         {weekSlots.length > 0 && (
-          <button type="button" onClick={toggleWeek} disabled={mutation.isPending || !query.data} className={secondaryButton}>
+          <button type="button" onClick={() => draft.toggleAll(weekSlots)} disabled={draft.saving || !query.data} className={secondaryButton}>
             {weekFull ? 'Kosongkan minggu ini' : 'Pilih semua minggu ini'}
           </button>
         )}
         <div className="ml-auto">
           <AvailabilityLegend showClosed={closedDays.size > 0} showConflicts={conflictSlots.size > 0} />
         </div>
-        {draft && (
+        {draft.draft && (
           <p id={`${id}-jenis-hint`} className="w-full text-xs text-slate-600">
             Simpan atau batalkan perubahan dulu untuk mengganti jenis sidang.
           </p>
@@ -201,9 +132,9 @@ export function AvailabilityEditor(props: AvailabilityEditorProps) {
                   {formatDateOnly(defenseType.jendela_selesai)}
                 </p>
               )}
-              {message && (
+              {draft.message && (
                 <p role="status" className="rounded border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-900">
-                  {message}
+                  {draft.message}
                 </p>
               )}
               {inUse !== null && (
@@ -226,7 +157,7 @@ export function AvailabilityEditor(props: AvailabilityEditorProps) {
                           <li key={j.id}>
                             <button
                               type="button"
-                              onClick={() => update({ minggu: mondayOf(wibDate(j.mulai)) })}
+                              onClick={() => setWeek(mondayOf(wibDate(j.mulai)))}
                               className={`${linkClass} text-left`}
                             >
                               {formatDate(j.mulai)}, {formatTime(j.mulai)}–{formatTime(j.selesai)} WIB
@@ -241,16 +172,14 @@ export function AvailabilityEditor(props: AvailabilityEditorProps) {
                   )}
                 </div>
               )}
-              {otherError && (
+              {draft.saveError && (
                 <p role="alert" className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
-                  {isApiError(mutation.error) && mutation.error.status !== 0 && mutation.error.status < 500
-                    ? mutation.error.pesan
-                    : 'Tidak dapat terhubung ke server. Periksa koneksi lalu coba lagi.'}
+                  {errorMessage(draft.saveError)}
                 </p>
               )}
               {selected.size === 0 && (
                 <p className="rounded border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-                  {emptyNotice(jenis, !!draft)}
+                  {emptyNotice(jenis, !!draft.draft)}
                 </p>
               )}
               {weekSlots.length === 0 ? (
@@ -267,31 +196,27 @@ export function AvailabilityEditor(props: AvailabilityEditorProps) {
                 selected={selected}
                 conflicts={conflictSlots}
                 closedDays={closedDays}
-                onToggle={toggle}
-                disabled={mutation.isPending}
+                onToggle={draft.toggle}
+                disabled={draft.saving}
               />
 
               <div className="flex flex-wrap items-center justify-end gap-2">
-                {draft && <p className="mr-auto text-sm text-slate-700">Ada perubahan yang belum disimpan.</p>}
+                {draft.draft && <p className="mr-auto text-sm text-slate-700">Ada perubahan yang belum disimpan.</p>}
                 <button
                   type="button"
-                  disabled={!draft || mutation.isPending}
-                  onClick={() => {
-                    setDraft(null)
-                    setInUse(null)
-                    mutation.reset()
-                  }}
+                  disabled={!draft.draft || draft.saving}
+                  onClick={draft.discard}
                   className={secondaryButton}
                 >
                   Batalkan perubahan
                 </button>
                 <button
                   type="button"
-                  disabled={!draft || mutation.isPending}
-                  onClick={() => draft && mutation.mutate(draft)}
+                  disabled={!draft.draft || draft.saving}
+                  onClick={draft.submit}
                   className={primaryButton}
                 >
-                  {mutation.isPending ? 'Menyimpan…' : 'Simpan'}
+                  {draft.saving ? 'Menyimpan…' : 'Simpan'}
                 </button>
               </div>
             </>

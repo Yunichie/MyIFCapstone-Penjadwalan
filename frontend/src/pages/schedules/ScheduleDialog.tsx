@@ -20,7 +20,9 @@ import {
   workingDays,
 } from '@/lib/datetime'
 import { JENIS_LABELS } from '@/lib/defense'
+import { errorMessage } from '@/lib/error-message'
 import { applyServerErrors } from '@/lib/form-errors'
+import { primaryButton, secondaryButton } from '@/lib/styles'
 
 const REQUIRED = 'Wajib diisi'
 const moveSchema = z.object({
@@ -33,21 +35,11 @@ const MOVE_FIELDS = ['mulai', 'kode_ruang'] as const
 
 const inputClass =
   'block w-full rounded border border-slate-400 bg-white px-3 py-2 text-slate-900 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-brand-blue'
-const primaryButton =
-  'rounded bg-brand-navy px-4 py-2 text-sm font-medium text-white hover:bg-brand-navy-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue disabled:cursor-not-allowed disabled:bg-slate-400'
 const dangerButton =
   'rounded bg-red-700 px-4 py-2 text-sm font-medium text-white hover:bg-red-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue disabled:cursor-not-allowed disabled:bg-slate-400'
-const secondaryButton =
-  'rounded border border-slate-300 bg-white px-4 py-2 text-sm font-medium hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue disabled:cursor-not-allowed disabled:opacity-50'
 
 function describe(jadwal: Jadwal): string {
   return `${formatDate(jadwal.mulai)}, ${formatTime(jadwal.mulai)}–${formatTime(jadwal.selesai)} WIB, ruang ${jadwal.kode_ruang}`
-}
-
-function networkOrServerMessage(error: unknown): string {
-  return isApiError(error) && error.status !== 0 && error.status < 500
-    ? error.pesan
-    : 'Tidak dapat terhubung ke server. Periksa koneksi lalu coba lagi.'
 }
 
 function Details({ jadwal }: { jadwal: Jadwal }) {
@@ -138,7 +130,7 @@ function MoveForm({ jadwal, defenseType, rooms, onBack, onDone, onBusyChange }: 
       } else if (isApiError(error) && error.status === 422) {
         setFormError(applyServerErrors(error, setError, MOVE_FIELDS))
       } else {
-        setFormError(networkOrServerMessage(error))
+        setFormError(errorMessage(error))
       }
     } finally {
       onBusyChange(false)
@@ -269,7 +261,7 @@ function CancelConfirm({ jadwal, onBack, onDone, onBusyChange }: CancelConfirmPr
     <div className="space-y-4">
       {error !== null && (
         <p role="alert" className="rounded border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
-          {alreadyCancelled ? 'Jadwal sudah dibatalkan dan tidak bisa diubah. Kalender sudah dimuat ulang.' : networkOrServerMessage(error)}
+          {alreadyCancelled ? 'Jadwal sudah dibatalkan dan tidak bisa diubah. Kalender sudah dimuat ulang.' : errorMessage(error)}
         </p>
       )}
       <p className="text-sm text-slate-800">

@@ -10,6 +10,7 @@ import type { Ruang, RuangUbah } from '@/api/types'
 import { Modal } from '@/components/Modal'
 import { TextField } from '@/components/TextField'
 import { applyServerErrors } from '@/lib/form-errors'
+import { primaryButton, secondaryButton } from '@/lib/styles'
 
 const roomSchema = z.object({
   kode: z
@@ -25,11 +26,6 @@ const roomSchema = z.object({
 })
 type RoomValues = z.infer<typeof roomSchema>
 const ROOM_FIELDS = ['kode', 'nama', 'kapasitas', 'aktif'] as const
-
-const primaryButton =
-  'rounded bg-brand-navy px-4 py-2 text-sm font-medium text-white hover:bg-brand-navy-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue disabled:cursor-not-allowed disabled:bg-slate-400'
-const secondaryButton =
-  'rounded border border-slate-300 bg-white px-4 py-2 text-sm font-medium hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue disabled:cursor-not-allowed disabled:opacity-50'
 
 interface RoomDialogProps {
   /** Without a room the dialog adds a new one. */

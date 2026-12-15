@@ -8,8 +8,7 @@ import { listSchedules } from '@/api/schedules'
 import type { JadwalBaru, KodeJenis, KodeKelompok } from '@/api/types'
 import { formatDate, formatTime, wibDate } from '@/lib/datetime'
 import { JENIS_LABELS } from '@/lib/defense'
-
-const linkClass = 'font-medium text-brand-blue underline hover:text-brand-navy'
+import { linkClass } from '@/lib/styles'
 
 function LecturerAvailability({ kode, jenis, tanggal }: { kode: string; jenis: KodeJenis; tanggal: string }) {
   const query = useQuery({
