@@ -1,1 +1,10 @@
 @import 'tailwindcss';
+
+@theme {
+  --color-brand-navy: #112543; /* rgb(17, 37, 67)   primary: buttons, active menu */
+  --color-brand-navy-dark: #0b1a30; /* rgb(11, 26, 48)   hover/pressed of primary */
+  --color-brand-blue: #2f5d7f; /* rgb(47, 93, 127)  focus ring, links */
+  --color-brand-sky: #62adcc; /* rgb(98, 173, 204) accent (decoration only) */
+  --color-brand-sky-light: #e6f3f9; /* rgb(230, 243, 249) soft background, menu hover */
+  --color-brand-gold: #d6994d; /* rgb(214, 153, 77) accent (decoration only) */
+}

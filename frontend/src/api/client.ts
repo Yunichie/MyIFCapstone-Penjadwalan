@@ -39,11 +39,19 @@ function buildUrl(path: string, query?: Record<string, QueryValue>): string {
   return `${BASE_URL}${path}${qs ? `?${qs}` : ''}`
 }
 
-function readRetryAfter(res: Response): number | undefined {
-  const value = res.headers.get('Retry-After')
-  if (value === null) return undefined
+function toSeconds(value: unknown): number | undefined {
+  if (value === null || value === undefined || value === '') return undefined
   const seconds = Number(value)
   return Number.isFinite(seconds) && seconds >= 0 ? seconds : undefined
+}
+
+/**
+ * Seconds to wait after a 429: the Retry-After header first, then the body's
+ * `detail.retry_after`. Without Access-Control-Expose-Headers the header is not
+ * readable cross-origin (production build), but the backend also sends it in the body.
+ */
+function readRetryAfter(res: Response, detail?: Record<string, unknown>): number | undefined {
+  return toSeconds(res.headers.get('Retry-After')) ?? toSeconds(detail?.retry_after)
 }
 
 async function toApiError(res: Response): Promise<ApiError> {
@@ -61,13 +69,13 @@ async function toApiError(res: Response): Promise<ApiError> {
       kode: err.kode,
       pesan: err.pesan,
       detail,
-      retryAfter: readRetryAfter(res),
+      retryAfter: readRetryAfter(res, detail),
     })
   }
   return new ApiError({
     status: res.status,
     kode: CODE_UNKNOWN_RESPONSE,
-    pesan: `Server menjawab ${res.status} tanpa format galat yang dikenal`,
+    pesan: 'Respons server tidak dikenal',
   })
 }
 
@@ -108,7 +116,7 @@ async function send(path: string, options: RequestOptions): Promise<Response> {
     throw new ApiError({
       status: 0,
       kode: CODE_NETWORK_ERROR,
-      pesan: 'Tidak dapat terhubung ke server. Periksa koneksi Anda lalu coba lagi.',
+      pesan: 'Tidak dapat terhubung ke server',
     })
   }
 

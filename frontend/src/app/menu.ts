@@ -19,8 +19,8 @@ export const MENU_BY_ROLE: Record<Peran, readonly MenuItem[]> = {
     { to: '/kelompok', label: 'Kelompok' },
     { to: '/ruang', label: 'Ruang' },
     { to: '/jenis-sidang', label: 'Jenis sidang' },
-    { to: '/impor/akun', label: 'Impor akun' },
-    { to: '/impor/kelompok', label: 'Impor kelompok' },
+    // One import page (/impor) with a "Jenis data" select for akun or kelompok.
+    { to: '/impor', label: 'Impor' },
   ],
   dosen: [
     { to: '/jadwal/saya', label: 'Jadwal saya' },

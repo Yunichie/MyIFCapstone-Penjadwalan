@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { createMemoryRouter } from 'react-router'
 import { RouterProvider } from 'react-router/dom'
 import { useSession, type SessionData } from '@/store/session'
@@ -45,9 +45,17 @@ describe('router and guards', () => {
     useSession.setState({ session: makeSession() })
     renderAt('/')
     expect(await screen.findByRole('heading', { name: 'Beranda' })).toBeTruthy()
-    expect(screen.getByText('D01')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Waktu luang saya' })).toBeTruthy()
     expect(screen.queryByRole('link', { name: 'Kalender' })).toBeNull()
+
+    // Identity, role, change password, and logout live in the profile menu.
+    expect(screen.queryByText('D01')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Profil' }))
+    expect(screen.getByText('D01').parentElement?.textContent).toBe('D01Dosen')
+    expect(screen.getByRole('link', { name: 'Ganti sandi' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Keluar' }))
+    expect(await screen.findByRole('heading', { name: 'Masuk' })).toBeTruthy()
+    expect(useSession.getState().session).toBeNull()
   })
 
   it('redirects to change password while wajib_ganti_sandi is true', async () => {

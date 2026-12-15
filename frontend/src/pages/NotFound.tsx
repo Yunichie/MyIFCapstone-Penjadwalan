@@ -12,7 +12,7 @@ export function NotFound() {
         <p className="mt-2 text-slate-700">Alamat yang Anda buka tidak ada di MyIF Capstone.</p>
         <Link
           to="/"
-          className="mt-4 inline-block rounded bg-blue-700 px-4 py-2 font-medium text-white hover:bg-blue-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
+          className="mt-4 inline-block rounded bg-brand-navy px-4 py-2 font-medium text-white hover:bg-brand-navy-dark focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
         >
           Kembali ke beranda
         </Link>

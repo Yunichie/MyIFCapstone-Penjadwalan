@@ -34,10 +34,22 @@ export function RequireAuth() {
   return <Outlet />
 }
 
-/** Routes only for logged-out users (login page). Logged-in users go to the home page. */
+/** Only same-app paths ("/..."), never "//host" or full URLs. */
+function isSafeReturnPath(path: unknown): path is string {
+  return typeof path === 'string' && path.startsWith('/') && !path.startsWith('//')
+}
+
+/**
+ * Routes only for logged-out users (login page). Once logged in, users go back
+ * to the page they came from (after an expired session) or to the home page.
+ */
 export function GuestOnly() {
   const session = useSession((s) => s.session)
-  if (isSessionValid(session)) return <Navigate to="/" replace />
+  const location = useLocation()
+  if (isSessionValid(session)) {
+    const from = (location.state as LoginLocationState | null)?.from
+    return <Navigate to={isSafeReturnPath(from) ? from : '/'} replace />
+  }
   return <Outlet />
 }
 

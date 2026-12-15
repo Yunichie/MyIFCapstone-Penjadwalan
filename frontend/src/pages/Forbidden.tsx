@@ -14,7 +14,7 @@ export function Forbidden() {
       <Link
         to="/"
         replace
-        className="mt-4 inline-block rounded border border-slate-300 px-4 py-2 font-medium hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-700"
+        className="mt-4 inline-block rounded border border-slate-300 px-4 py-2 font-medium hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-blue"
       >
         Kembali ke beranda
       </Link>
