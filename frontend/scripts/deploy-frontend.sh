@@ -1,3 +1,4 @@
+#!/usr/bin/env bash
 set -euo pipefail
 
 APP_DIR="$HOME/app"
@@ -13,7 +14,6 @@ git fetch origin
 git merge --ff-only origin/main
 
 docker run --rm \
-  --user "$(id -u):$(id -g)" \
   -e HOME=/tmp \
   -e VITE_API_URL="$API_URL" \
   -v "$APP_DIR/frontend:/app" \
