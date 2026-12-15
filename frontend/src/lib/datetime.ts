@@ -55,3 +55,72 @@ export function workingDays(start: string, end: string): string[] {
   }
   return days
 }
+/** Working hours in minutes since midnight WIB (07:00–20:00). */
+export const WORK_START_MINUTES = 7 * 60
+export const WORK_END_MINUTES = 20 * 60
+
+/** "07:00", "07:30", … "19:30": every 30-minute start inside working hours. */
+export const HALF_HOURS: string[] = Array.from(
+  { length: (WORK_END_MINUTES - WORK_START_MINUTES) / 30 },
+  (_, i) => toClock(WORK_START_MINUTES + i * 30),
+)
+
+function toClock(minutes: number): string {
+  return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`
+}
+
+/** Minutes since midnight WIB of a date-time. */
+export function minutesOfDay(iso: string): number {
+  const [h, m] = formatTime(iso).split(':').map(Number)
+  return h * 60 + m
+}
+
+/** Today's WIB date "YYYY-MM-DD". */
+export function todayWib(): string {
+  return isoDateFormat.format(new Date())
+}
+
+export function isIsoDate(value: string | null): value is string {
+  return !!value && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`))
+}
+
+export function addDays(date: string, days: number): string {
+  const d = new Date(`${date}T00:00:00Z`)
+  d.setUTCDate(d.getUTCDate() + days)
+  return d.toISOString().slice(0, 10)
+}
+
+/** Monday of the week that contains the date. */
+export function mondayOf(date: string): string {
+  const weekday = new Date(`${date}T00:00:00Z`).getUTCDay()
+  return addDays(date, -((weekday + 6) % 7))
+}
+
+const dayHeaderFormat = new Intl.DateTimeFormat('id-ID', {
+  timeZone: 'UTC',
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+})
+
+/** "Sen, 7 Des" from "2026-12-07". */
+export function formatDayHeader(date: string): string {
+  return dayHeaderFormat.format(new Date(`${date}T00:00:00Z`))
+}
+
+const dayMonthYearFormat = new Intl.DateTimeFormat('id-ID', {
+  timeZone: 'UTC',
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+})
+
+/** "7–11 Des 2026", or "29 Des 2026 – 2 Jan 2027" across months. */
+export function formatWeekRange(monday: string): string {
+  const friday = addDays(monday, 4)
+  if (monday.slice(0, 7) === friday.slice(0, 7)) {
+    return `${Number(monday.slice(8))}–${dayMonthYearFormat.format(new Date(`${friday}T00:00:00Z`))}`
+  }
+  const format = (d: string) => dayMonthYearFormat.format(new Date(`${d}T00:00:00Z`))
+  return `${format(monday)} – ${format(friday)}`
+}

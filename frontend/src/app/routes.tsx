@@ -4,6 +4,7 @@ import { Forbidden } from '@/pages/Forbidden'
 import { Home } from '@/pages/Home'
 import { NotFound } from '@/pages/NotFound'
 import { UnscheduledGroups } from '@/pages/groups/UnscheduledGroups'
+import { Calendar } from '@/pages/schedules/Calendar'
 import { NewSchedule } from '@/pages/schedules/NewSchedule'
 import { ChangePassword } from '@/pages/auth/ChangePassword'
 import { Login } from '@/pages/auth/Login'
@@ -43,6 +44,7 @@ export const routes: RouteObject[] = [
                 element: <RequireRole roles={['koordinator']} />,
                 children: [
                   { path: 'kelompok/belum-terjadwal', element: <UnscheduledGroups /> },
+                  { path: 'jadwal', element: <Calendar /> },
                   { path: 'jadwal/baru', element: <NewSchedule /> },
                 ],
               }

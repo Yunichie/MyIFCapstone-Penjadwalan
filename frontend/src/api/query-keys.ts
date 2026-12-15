@@ -4,7 +4,9 @@ import type { KodeDosen, KodeJenis, Pagination, StatusJadwal } from './types'
 // ['jadwal'] covers the calendar and free slots, ['kelompok'] the unscheduled list.
 export const queryKeys = {
   schedules: ['jadwal'] as const,
-  scheduleList: (params: { jenis?: KodeJenis; status?: StatusJadwal } & Pagination) =>
+  scheduleList: (
+    params: { jenis?: KodeJenis; tanggal?: string; kode_ruang?: string; status?: StatusJadwal } & Pagination,
+  ) =>
     ['jadwal', 'daftar', params] as const,
   freeSlots: (params: object | null) => ['jadwal', 'slot-kosong', params] as const,
   groups: ['kelompok'] as const,
