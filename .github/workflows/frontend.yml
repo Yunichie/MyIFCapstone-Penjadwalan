@@ -1,6 +1,6 @@
 name: frontend
 
-# Runs only when the frontend (or this workflow) changes.
+# Runs only when the frontend (or this workflow) changes. 
 on:
   push:
     branches: ['**']
@@ -13,7 +13,7 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  check:
+  test:
     runs-on: ubuntu-latest
     defaults:
       run:
