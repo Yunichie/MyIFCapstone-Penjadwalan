@@ -3,6 +3,9 @@ name: ci
 on:
   push:
     branches: ['**']
+    paths-ignore:
+      - 'frontend/**'
+      - '.github/workflows/frontend.yml'
 
 concurrency:
   group: ci-${{ github.ref }}
