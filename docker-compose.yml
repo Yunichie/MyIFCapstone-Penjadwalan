@@ -40,5 +40,14 @@ services:
       start_period: 10s
     restart: unless-stopped
 
+  frontend:
+    image: nginx:stable-alpine
+    profiles: [frontend]
+    ports:
+      - "${FE_PORT:-3111}:80"
+    volumes:
+      - ./frontend/dist:/usr/share/nginx/html:ro
+    restart: unless-stopped
+
 volumes:
   pgdata:
